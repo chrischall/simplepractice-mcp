@@ -74,6 +74,34 @@ export interface RequestOptions {
    * moving the whole server there while it is in flight.
    */
   host?: string;
+  /**
+   * A multipart form body, keyed the way `ember-cli-form-data` flattens a
+   * JSON:API document (`data[attributes][visitReason]`). The portal's
+   * appointment adapter sends every POST this way; fetch sets the boundary.
+   */
+  form?: Record<string, string>;
+  /**
+   * This call changes something. Once it may have left this process, a
+   * transport failure, a timeout, a cancellation, a 5xx or an HTML answer
+   * cannot tell us whether the portal applied it, so they become
+   * {@link OutcomeUnknownError} rather than an error that reads as "nothing
+   * happened" and invites a retry.
+   */
+  write?: boolean;
+}
+
+/**
+ * A write whose outcome this server cannot know: it may or may not have been
+ * applied. Never retried here — the caller has to look before acting again.
+ */
+export class OutcomeUnknownError extends McpToolError {
+  constructor(method: string, path: string, detail: string, status?: number) {
+    super(`SimplePractice did not confirm whether ${method} ${path} was applied: ${detail}`, {
+      hint: 'Do not retry. It may have gone through. List appointments (both scheduled and requested) to see what actually happened before doing anything else.',
+      ...(status === undefined ? {} : { status }),
+    });
+    this.name = 'OutcomeUnknownError';
+  }
 }
 
 /** Where the practice host in play was learned from. */
@@ -325,13 +353,18 @@ export class SimplePracticeClient {
     // A deadline of our own, joined to the tool call's cancellation: whichever
     // fires first aborts the request, including a body still streaming in.
     const signal = withAmbientCancellation(AbortSignal.timeout(this.requestTimeoutMs));
+    const method = options.method ?? 'GET';
     let response: Response;
     let raw: string;
     try {
       response = await this.fetchImpl(url, {
-        method: options.method ?? 'GET',
+        method,
         headers: this.headers(session, options.body !== undefined),
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        body: options.form
+          ? toFormData(options.form)
+          : options.body === undefined
+            ? undefined
+            : JSON.stringify(options.body),
         redirect: 'manual',
         signal,
       });
@@ -339,6 +372,11 @@ export class SimplePracticeClient {
       // like any other, not a raw TypeError.
       raw = await response.text();
     } catch (err) {
+      // A write that may have left: whatever stopped us, the portal may still
+      // have applied it, and "could not reach" would read as "safe to retry".
+      if (options.write) {
+        throw new OutcomeUnknownError(method, path, truncateErrorMessage(messageOf(err)));
+      }
       // The caller went away: hand back its own reason rather than dressing a
       // cancellation up as an unreachable portal.
       const cancelled = currentCallSignal();
@@ -367,13 +405,19 @@ export class SimplePracticeClient {
       if (edge) {
         throw new EdgeBlockedError(response.status, edge.vendor, {
           service: host,
-          method: options.method ?? 'GET',
+          method,
           path,
         });
+      }
+      if (options.write && response.status >= 500) {
+        throw new OutcomeUnknownError(method, path, `HTTP ${response.status}`, response.status);
       }
       this.throwForStatus(response.status, document, path);
     }
     if (document === null) {
+      if (options.write) {
+        throw new OutcomeUnknownError(method, path, 'the portal answered HTML rather than JSON');
+      }
       // The portal's SPA catch-all answers 200 text/html for ANY path the API
       // does not define, so this is as often a wrong path as a dead session —
       // saying only "sign in again" sent a real investigation down the wrong
@@ -434,6 +478,12 @@ export class SimplePracticeClient {
     }
     throw new McpToolError(message);
   }
+}
+
+function toFormData(fields: Record<string, string>): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  return form;
 }
 
 /** `getSetCookie()` where available, falling back to the joined header. */
