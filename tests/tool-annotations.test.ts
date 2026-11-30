@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { registerAuthTools } from '../src/tools/auth.js';
 import { registerAccountTools } from '../src/tools/account.js';
 import { registerAppointmentTools } from '../src/tools/appointments.js';
+import { registerScheduleTools } from '../src/tools/schedule.js';
 import { registerBillingTools } from '../src/tools/billing.js';
 import { registerDocumentTools } from '../src/tools/documents.js';
 import { registerHealthcheckTools } from '../src/tools/health.js';
@@ -31,6 +32,7 @@ function registeredAnnotations(): Record<string, Ann | undefined> {
     registerAuthTools,
     registerAccountTools,
     registerAppointmentTools,
+    registerScheduleTools,
     registerBillingTools,
     registerDocumentTools,
     registerHealthcheckTools,
@@ -42,7 +44,7 @@ function registeredAnnotations(): Record<string, Ann | undefined> {
 
 describe('every tool declares its annotations truthfully', () => {
   it('registers the full surface (guards against a registrar being dropped here)', () => {
-    expect(Object.keys(registeredAnnotations())).toHaveLength(15);
+    expect(Object.keys(registeredAnnotations())).toHaveLength(21);
   });
 
   it('sets an explicit boolean readOnlyHint on all of them', () => {
@@ -83,17 +85,29 @@ describe('every tool declares its annotations truthfully', () => {
     expect(closed).toEqual(['simplepractice_session_status', 'simplepractice_sign_out']);
   });
 
-  it('marks the email send and the single-use credential exchanges destructive', () => {
+  it('marks the email send, the single-use exchanges and the schedule removals destructive', () => {
     // request_sign_in_link reaches a person's inbox; the token and PIN are
-    // spent on use — none of the three has an inverse in this tool set.
+    // spent on use; a cancel, withdrawal or reschedule gives up a booked time
+    // that may not come back — none has an inverse in this tool set.
     const destructive = Object.entries(registeredAnnotations())
       .filter(([, a]) => a?.readOnlyHint === false && a?.destructiveHint === true)
       .map(([name]) => name)
       .sort();
     expect(destructive).toEqual([
+      'simplepractice_cancel_appointment',
       'simplepractice_request_sign_in_link',
+      'simplepractice_reschedule_appointment',
       'simplepractice_verify_sign_in_pin',
       'simplepractice_verify_sign_in_token',
+      'simplepractice_withdraw_request',
     ]);
+  });
+
+  it('marks a new appointment request as a non-destructive write', () => {
+    // It can be undone with simplepractice_withdraw_request.
+    expect(registeredAnnotations().simplepractice_request_appointment).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
   });
 });

@@ -6,6 +6,7 @@ import { createTestHarness } from '@chrischall/mcp-utils/test';
 import { registerAuthTools } from '../src/tools/auth.js';
 import { registerAccountTools } from '../src/tools/account.js';
 import { registerAppointmentTools } from '../src/tools/appointments.js';
+import { registerScheduleTools } from '../src/tools/schedule.js';
 import { registerBillingTools } from '../src/tools/billing.js';
 import { registerDocumentTools } from '../src/tools/documents.js';
 import { registerHealthcheckTools } from '../src/tools/health.js';
@@ -84,6 +85,7 @@ describe('manifest tool roster', () => {
       registerAuthTools(s, client);
       registerAccountTools(s, client);
       registerAppointmentTools(s, client);
+      registerScheduleTools(s, client);
       registerBillingTools(s, client);
       registerDocumentTools(s, client);
       registerHealthcheckTools(s, client);
