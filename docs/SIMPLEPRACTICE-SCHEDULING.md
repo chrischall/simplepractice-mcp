@@ -162,7 +162,7 @@ the old one.
 ## Shared appointments
 
 `appointments[].client` is a polymorphic `treatable-client` and can be a
-`client-couple` (e.g. "Alison & Chris"). Cancelling deletes the appointment
+`client-couple` (e.g. "Sam & Alex"). Cancelling deletes the appointment
 for everyone on it. The portal does not warn about this.
 
 ## How the tools use this

@@ -171,7 +171,7 @@ export interface AppointmentSnapshot {
 
 /**
  * A couple record (`clientCouples`) is one appointment for two people — the
- * "Alison & Chris" case. A name that joins two people is read the same way,
+ * "Sam & Alex" case. A name that joins two people is read the same way,
  * because the cost of missing a shared appointment is cancelling someone
  * else's session without telling them.
  */
