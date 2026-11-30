@@ -142,4 +142,6 @@ Secure messaging is a **different service** —
 `messagingUser`, gated on the practice's `featureSecureMessagingEmber`. Its
 request shapes were not captured; do not guess them.
 
-Writes (cancel, submit a document, pay) are deliberately out of scope.
+Appointment writes (request, cancel, withdraw, reschedule) are in
+[SIMPLEPRACTICE-SCHEDULING.md](SIMPLEPRACTICE-SCHEDULING.md). Submitting a
+document and paying remain out of scope.

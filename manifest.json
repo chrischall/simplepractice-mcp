@@ -84,6 +84,30 @@
       "description": "Scheduled or requested appointments, with clinician and location."
     },
     {
+      "name": "simplepractice_list_services",
+      "description": "What can be booked: each clinician, their services (duration, fee, phone-only) and the locations each is offered at, telehealth or office."
+    },
+    {
+      "name": "simplepractice_find_slots",
+      "description": "Open appointment times for a clinician, service and location over a date range (next 14 days by default), in the practice's time zone."
+    },
+    {
+      "name": "simplepractice_request_appointment",
+      "description": "Request an appointment at an open time; the practice confirms it. Asks the user to confirm first."
+    },
+    {
+      "name": "simplepractice_cancel_appointment",
+      "description": "Cancel a scheduled appointment the portal marks cancellable, for everyone on it. Asks the user to confirm first."
+    },
+    {
+      "name": "simplepractice_withdraw_request",
+      "description": "Withdraw an appointment request the practice has not confirmed yet. Asks the user to confirm first."
+    },
+    {
+      "name": "simplepractice_reschedule_appointment",
+      "description": "Move an appointment: requests the new time first, then cancels the old one only if that request succeeds. Asks the user to confirm first."
+    },
+    {
       "name": "simplepractice_list_billing_items",
       "description": "Invoices, statements, superbills, receipts, or account history."
     },

@@ -5,6 +5,7 @@ import { SimplePracticeClient } from './client.js';
 import { registerAuthTools } from './tools/auth.js';
 import { registerAccountTools } from './tools/account.js';
 import { registerAppointmentTools } from './tools/appointments.js';
+import { registerScheduleTools } from './tools/schedule.js';
 import { registerBillingTools } from './tools/billing.js';
 import { registerDocumentTools } from './tools/documents.js';
 import { registerHealthcheckTools } from './tools/health.js';
@@ -25,6 +26,7 @@ await runMcp({
     registerAuthTools,
     registerAccountTools,
     registerAppointmentTools,
+    registerScheduleTools,
     registerBillingTools,
     registerDocumentTools,
     registerHealthcheckTools,

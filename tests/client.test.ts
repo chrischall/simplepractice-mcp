@@ -6,6 +6,7 @@ import { McpToolError, withCallSignal } from '@chrischall/mcp-utils';
 import { SessionStore } from '@chrischall/mcp-utils/session';
 import {
   buildQuery,
+  OutcomeUnknownError,
   readSetCookie,
   SimplePracticeClient,
   type PortalSession,
@@ -463,3 +464,89 @@ describe('401 diagnosis depends on which endpoint failed', () => {
     expect(err.hint).not.toMatch(/portal session has expired/);
   });
 })
+
+describe('writes: multipart bodies and outcomes that cannot be known', () => {
+  it('sends a multipart form body with no JSON content type, as the appointment adapter does', async () => {
+    const { client, calls } = makeSignedInClient([{ status: 201, body: { data: { id: '1', type: 'appointments' } } }]);
+    await client.request('/appointments', {
+      method: 'POST',
+      write: true,
+      form: { 'data[type]': 'appointments', 'data[attributes][visitReason]': 'hi' },
+    });
+    const { init } = calls[0];
+    expect(init.body).toBeInstanceOf(FormData);
+    const form = init.body as FormData;
+    expect(form.get('data[type]')).toBe('appointments');
+    expect(form.get('data[attributes][visitReason]')).toBe('hi');
+    // fetch must set the multipart boundary itself.
+    expect((init.headers as Record<string, string>)['Content-Type']).toBeUndefined();
+  });
+
+  it('reports a transport failure on a write as an unknown outcome, never "could not reach"', async () => {
+    const fetchImpl = (async () => {
+      throw new Error('socket hang up');
+    }) as unknown as typeof fetch;
+    const client = new SimplePracticeClient({ fetchImpl, store: tempStore() });
+    client.saveSession('simplepractice-session=x');
+    const err = await client
+      .request('/appointments/9', { method: 'DELETE', write: true })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OutcomeUnknownError);
+    expect((err as OutcomeUnknownError).message).toMatch(/DELETE \/appointments\/9/);
+    expect((err as OutcomeUnknownError).hint).toMatch(/Do not retry/);
+  });
+
+  it('reports a timed-out write as an unknown outcome', async () => {
+    const stalled = (async (_url: string, init: RequestInit = {}) =>
+      new Promise((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
+      })) as unknown as typeof fetch;
+    const client = new SimplePracticeClient({ fetchImpl: stalled, store: tempStore(), requestTimeoutMs: 20 });
+    client.saveSession('simplepractice-session=x');
+    const err = await client.request('/reservations', { method: 'POST', write: true, body: {} }).catch((e) => e);
+    expect(err).toBeInstanceOf(OutcomeUnknownError);
+  });
+
+  it('reports a cancelled write as an unknown outcome too: the request may already have landed', async () => {
+    const stalled = (async (_url: string, init: RequestInit = {}) =>
+      new Promise((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
+      })) as unknown as typeof fetch;
+    const client = new SimplePracticeClient({ fetchImpl: stalled, store: tempStore(), requestTimeoutMs: 60_000 });
+    client.saveSession('simplepractice-session=x');
+    const controller = new AbortController();
+    const pending = withCallSignal(controller.signal, () =>
+      client.request('/appointments/9', { method: 'DELETE', write: true })
+    );
+    controller.abort(new Error('cancelled by client'));
+    await expect(pending).rejects.toBeInstanceOf(OutcomeUnknownError);
+  });
+
+  it('reports a 5xx on a write as an unknown outcome, carrying the status', async () => {
+    const { client } = makeSignedInClient([{ status: 502, raw: 'bad gateway', contentType: 'text/plain' }]);
+    const err = await client.request('/appointments/9', { method: 'DELETE', write: true }).catch((e) => e);
+    expect(err).toBeInstanceOf(OutcomeUnknownError);
+    expect((err as OutcomeUnknownError).status).toBe(502);
+  });
+
+  it('keeps a 4xx on a write a definite refusal', async () => {
+    const { client } = makeSignedInClient([{ status: 422, body: { errors: [{ title: 'Slot unavailable' }] } }]);
+    const err = await client.request('/reservations', { method: 'POST', write: true, body: {} }).catch((e) => e);
+    expect(err).toBeInstanceOf(McpToolError);
+    expect(err).not.toBeInstanceOf(OutcomeUnknownError);
+    expect((err as Error).message).toBe('Slot unavailable');
+  });
+
+  it('treats an HTML answer to a write as unknown rather than as data', async () => {
+    const { client } = makeSignedInClient([{ status: 200, raw: '<html></html>', contentType: 'text/html' }]);
+    const err = await client.request('/appointments/9', { method: 'DELETE', write: true }).catch((e) => e);
+    expect(err).toBeInstanceOf(OutcomeUnknownError);
+  });
+
+  it('accepts an empty 204 to a DELETE as success', async () => {
+    const { client } = makeSignedInClient([{ status: 204, raw: '' }]);
+    await expect(client.request('/appointments/9', { method: 'DELETE', write: true })).resolves.toMatchObject({
+      document: {},
+    });
+  });
+});
