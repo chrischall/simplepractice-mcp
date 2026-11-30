@@ -2,7 +2,8 @@
 
 MCP server for the **SimplePractice Client Portal** — the side a practice's
 *clients* log into, not the clinician side. Appointments, billing, paperwork,
-and announcements, read over the portal's own JSON:API.
+and announcements, read over the portal's own JSON:API — plus requesting,
+cancelling and rescheduling appointments, each behind a confirmation.
 
 > Developed and maintained by AI (Claude Code). Use at your own discretion.
 
@@ -22,7 +23,39 @@ and announcements, read over the portal's own JSON:API.
 | `simplepractice_session_status` · `_request_sign_in_link` · `_verify_sign_in_token` · `_verify_sign_in_pin` · `_sign_out` | sign-in |
 | `simplepractice_healthcheck` | Verify credentials and upstream reachability; reports failures as data, not exceptions |
 
-Everything is read-only. Cancelling, signing, and paying happen in the portal.
+## Managing appointments
+
+| Tool | What it does |
+|---|---|
+| `simplepractice_list_services` | clinicians, their bookable services (duration, fee, phone-only) and locations (telehealth or office) |
+| `simplepractice_find_slots` | open times for a clinician + service + location, the next 14 days by default, in the practice's time zone |
+| `simplepractice_request_appointment` | submit an appointment **request**: the practice confirms it |
+| `simplepractice_cancel_appointment` | cancel a scheduled appointment, when the portal marks it cancellable |
+| `simplepractice_withdraw_request` | withdraw a request the practice has not confirmed |
+| `simplepractice_reschedule_appointment` | request the new time first, then cancel the old one only if that worked |
+
+Every write asks you to confirm first (see [Confirmations](#confirmations)),
+and the preview shows the practice, the clinician, the service, the current
+and new times, the location, the fee, the practice's notice window, and
+everyone on the appointment. A shared appointment, one for a couple or for
+co-parents, is flagged: changing it changes it for everyone on it. Things to
+know:
+
+- **No cancellation reason.** The portal's own cancel takes none, so neither
+  does this.
+- **No late-fee text.** The portal shows none before a cancel. Only the notice
+  window (`clientCancellableHrs`) is available.
+- **No native reschedule.** The tool composes one, and never cancels before the
+  new request has been accepted.
+- **Re-read before acting.** Each write reads the appointment again just
+  before acting, and refuses with a fresh preview if it changed.
+- **Unknown outcomes.** A timeout or 5xx after sending returns
+  `status: "unknown"`. Nothing is retried: list appointments first.
+
+These endpoints were read from the portal's shipped source and have **not yet
+been confirmed against a live portal**. See
+[`docs/SIMPLEPRACTICE-SCHEDULING.md`](docs/SIMPLEPRACTICE-SCHEDULING.md).
+Signing forms and paying still happen in the portal.
 
 The reads that answer with a SimplePractice record rather than a projection —
 appointments, billing items, the billing overview, one document request,
@@ -101,12 +134,14 @@ browser dependency and can run anywhere.
 
 ## Confirmations
 
-`simplepractice_request_sign_in_link` sends a real email, so it asks you to
-confirm first. On a client that can show a confirmation prompt (Claude Code) you
+`simplepractice_request_sign_in_link` sends a real email, and the appointment
+writes change a real schedule, so each asks you to confirm first. On a client that can show a confirmation prompt (Claude Code) you
 get the prompt, unless `MCP_CONFIRM_ELICITATION=off`. On one that cannot (claude.ai, Claude Desktop), the first call
 sends nothing and returns a preview — the address, the practice — plus a
 `confirmToken`; only a repeat call with that token, and the same arguments,
-sends. A token works once, and a changed address or practice is refused.
+sends. A token works once, expires after ten minutes, and is bound to the
+exact arguments and to the preview shown: a changed address, practice,
+appointment or time is refused with a fresh preview.
 
 | variable | default | |
 |---|---|---|

@@ -165,15 +165,48 @@ the old one.
 `client-couple` (e.g. "Alison & Chris"). Cancelling deletes the appointment
 for everyone on it. The portal does not warn about this.
 
-## Open questions (blocking implementation)
+## How the tools use this
 
-1. **Live confirmation.** No endpoint above has been called. Read endpoints
-   (`/clinicians`, `/cpt-codes`, `/offices`, `/slots`) need a signed-in session
-   to confirm.
-2. **Writes can't be confirmed read-only.** `DELETE /appointments/<id>`,
-   `POST /reservations`, `POST /appointments`.
-3. **No cancellation reason.** The requested optional reason/message has no
-   field in the signed-in API.
-4. **Reservation hold lifetime and release.** Unknown, and it matters for
-   reschedule's failure path.
-5. **JSON vs multipart for `POST /appointments`.**
+| Tool | Calls |
+|---|---|
+| `simplepractice_list_services` | `/environment`, `/clinicians`, `/cpt-codes` per clinician, `/offices` per clinician and service |
+| `simplepractice_find_slots` | `/slots`, split at month boundaries as the portal does |
+| `simplepractice_request_appointment` | the reads above to resolve names and confirm the slot is offered, then `POST /reservations` → `POST /appointments` |
+| `simplepractice_cancel_appointment` / `_withdraw_request` | the `/appointments` lists to re-read it, then `DELETE /appointments/<id>` |
+| `simplepractice_reschedule_appointment` | request (as above), and only once that succeeds, `DELETE` the old one |
+
+Re-reading an appointment means scanning `GET /appointments` (both sides of
+`hasPendingConfirmation`, up to 10 pages each). The portal itself never
+fetches a single appointment by id, so neither does this server.
+
+Every write goes through the same confirmation gate as the sign-in email. The
+gate binds the arguments **and the preview shown**, then reads again
+immediately before acting. A transport failure, timeout, 5xx or HTML answer
+on a write is reported as `status: "unknown"` and never retried.
+
+## Decisions
+
+- **No cancellation reason.** The signed-in API has no field for one (above),
+  so the cancel tools take none rather than accept text that would go nowhere.
+- **A reschedule's new request is for whoever is on the current appointment**
+  (the couple record, for a shared one), not necessarily the login's own
+  client. The portal's own flow always requests for `currentClient`, so this
+  is where the two could differ. See below.
+
+## Open questions
+
+1. **Live confirmation.** No endpoint here has been called against a live
+   portal yet. The read endpoints need only a signed-in session. The writes
+   can only be confirmed by a real cancel or request.
+2. **Reservation hold lifetime.** If `POST /appointments` is refused after
+   `POST /reservations` succeeded, a hold may linger. The tools say so, but how
+   long it lasts is unknown.
+3. **JSON vs multipart for `POST /appointments`.** Implemented as multipart,
+   matching production. Unknown whether JSON would also be accepted.
+4. **Requesting for a couple record.** Whether `POST /appointments` accepts a
+   `client-couples` client when the session's `currentClient` is an
+   individual. If it does not, the reschedule is refused at the request step,
+   and the current appointment is left untouched.
+5. **Cancelling a shared appointment.** The portal deletes it for everyone on
+   it. Whether the other client is notified is the practice's configuration,
+   and not visible here.
