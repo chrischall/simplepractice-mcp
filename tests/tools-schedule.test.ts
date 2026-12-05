@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
+import { callConfirmed, confirmPreview, createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
 import { registerScheduleTools } from '../src/tools/schedule.js';
 import { appointment, defaultState, fakePortal, type PortalState } from './fake-portal.js';
 
@@ -29,17 +29,6 @@ async function harnessFor(state: PortalState = defaultState(), elicitation?: Eli
 type Harness = Awaited<ReturnType<typeof harnessFor>>['harness'];
 
 const out = <T = any>(r: unknown) => parseToolResult<T>(r as never);
-
-async function phase1(harness: Harness, tool: string, args: Record<string, unknown>) {
-  const preview = out(await harness.callTool(tool, args));
-  expect(preview.status).toBe('confirmation-required');
-  return preview;
-}
-
-async function confirmed(harness: Harness, tool: string, args: Record<string, unknown>) {
-  const preview = await phase1(harness, tool, args);
-  return harness.callTool(tool, { ...args, confirmToken: preview.confirmToken });
-}
 
 const CANCEL = 'simplepractice_cancel_appointment';
 const WITHDRAW = 'simplepractice_withdraw_request';
@@ -139,7 +128,7 @@ describe('simplepractice_find_slots', () => {
 describe('simplepractice_cancel_appointment', () => {
   it('previews everything the user needs to see, and changes nothing', async () => {
     const { harness, writes } = await harnessFor();
-    const res = await phase1(harness, CANCEL, { appointmentId: '7001' });
+    const res = await confirmPreview(harness, CANCEL, { appointmentId: '7001' });
     expect(res.preview).toEqual({
       wouldDo: 'Cancel this appointment',
       practice: { name: 'Example Counseling', portal: 'examplecounseling.clientsecure.me', timeZone: 'America/New_York' },
@@ -171,7 +160,7 @@ describe('simplepractice_cancel_appointment', () => {
 
   it('cancels exactly once with the token', async () => {
     const { harness, writes } = await harnessFor();
-    const res = out(await confirmed(harness, CANCEL, { appointmentId: '7001' }));
+    const res = out(await callConfirmed(harness, CANCEL, { appointmentId: '7001' }));
     expect(res).toMatchObject({ status: 'cancelled', dispatched: true, shared: true });
     expect(writes()).toEqual([expect.objectContaining({ method: 'DELETE', path: '/appointments/7001', body: undefined })]);
     await harness.close();
@@ -181,7 +170,7 @@ describe('simplepractice_cancel_appointment', () => {
     const state = defaultState();
     state.scheduled.push(appointment({ id: '7003' }));
     const { harness, writes } = await harnessFor(state);
-    const preview = await phase1(harness, CANCEL, { appointmentId: '7001' });
+    const preview = await confirmPreview(harness, CANCEL, { appointmentId: '7001' });
     await harness.callTool(CANCEL, { appointmentId: '7001', confirmToken: preview.confirmToken });
     // Put it back, so only the token can stop a second cancel.
     state.scheduled.push(appointment());
@@ -194,7 +183,7 @@ describe('simplepractice_cancel_appointment', () => {
 
   it('refuses an expired token', async () => {
     const { harness, writes } = await harnessFor();
-    const preview = await phase1(harness, CANCEL, { appointmentId: '7001' });
+    const preview = await confirmPreview(harness, CANCEL, { appointmentId: '7001' });
     vi.setSystemTime(new Date('2026-11-30T15:11:00Z'));
     const res = await harness.callTool(CANCEL, { appointmentId: '7001', confirmToken: preview.confirmToken });
     expect(res.isError).toBe(true);
@@ -207,7 +196,7 @@ describe('simplepractice_cancel_appointment', () => {
     const state = defaultState();
     state.scheduled.push(appointment({ id: '7003' }));
     const { harness, writes } = await harnessFor(state);
-    const preview = await phase1(harness, CANCEL, { appointmentId: '7001' });
+    const preview = await confirmPreview(harness, CANCEL, { appointmentId: '7001' });
     const res = await harness.callTool(CANCEL, { appointmentId: '7003', confirmToken: preview.confirmToken });
     expect(res.isError).toBe(true);
     expect(writes()).toHaveLength(0);
@@ -218,7 +207,7 @@ describe('simplepractice_cancel_appointment', () => {
     const state = defaultState();
     state.requested.push(appointment({ id: '7005', confirmationStatus: 'Pending' }));
     const { harness, writes } = await harnessFor(state);
-    const preview = await phase1(harness, WITHDRAW, { appointmentId: '7005' });
+    const preview = await confirmPreview(harness, WITHDRAW, { appointmentId: '7005' });
     const res = await harness.callTool(CANCEL, { appointmentId: '7001', confirmToken: preview.confirmToken });
     expect(res.isError).toBe(true);
     expect(writes()).toHaveLength(0);
@@ -228,7 +217,7 @@ describe('simplepractice_cancel_appointment', () => {
   it('refuses, with a fresh preview, when the appointment moved between preview and token', async () => {
     const state = defaultState();
     const { harness, writes } = await harnessFor(state);
-    const preview = await phase1(harness, CANCEL, { appointmentId: '7001' });
+    const preview = await confirmPreview(harness, CANCEL, { appointmentId: '7001' });
     state.scheduled = [appointment({ startTime: '2026-12-03T14:00:00.000-05:00' })];
     const res = await harness.callTool(CANCEL, { appointmentId: '7001', confirmToken: preview.confirmToken });
     expect(res.isError).toBe(true);
@@ -262,7 +251,7 @@ describe('simplepractice_cancel_appointment', () => {
   it('re-reads right before acting, and refuses with a fresh preview if it changed after approval', async () => {
     const state = defaultState();
     const { harness, writes } = await harnessFor(state);
-    const preview = await phase1(harness, CANCEL, { appointmentId: '7001' });
+    const preview = await confirmPreview(harness, CANCEL, { appointmentId: '7001' });
     // Changes after phase 2's own read and token check, before the DELETE.
     let reads = 0;
     state.afterAppointmentsRead = () => {
@@ -344,7 +333,7 @@ describe('simplepractice_cancel_appointment', () => {
     state.scheduled = Array.from({ length: 50 }, (_, i) => appointment({ id: String(6000 + i) }));
     state.scheduled.push(appointment());
     const { harness, calls } = await harnessFor(state);
-    await phase1(harness, CANCEL, { appointmentId: '7001' });
+    await confirmPreview(harness, CANCEL, { appointmentId: '7001' });
     expect(calls.some((c) => c.path === '/appointments' && c.query.get('page[number]') === '2')).toBe(true);
     await harness.close();
   });
@@ -353,7 +342,7 @@ describe('simplepractice_cancel_appointment', () => {
     const state = defaultState();
     state.onDelete = () => ({ status: 503, raw: 'unavailable' });
     const { harness, writes } = await harnessFor(state);
-    const res = await confirmed(harness, CANCEL, { appointmentId: '7001' });
+    const res = await callConfirmed(harness, CANCEL, { appointmentId: '7001' });
     expect(res.isError).toBe(true);
     const body = out(res);
     expect(body).toMatchObject({ status: 'unknown', dispatched: 'unknown', appointmentId: '7001' });
@@ -366,7 +355,7 @@ describe('simplepractice_cancel_appointment', () => {
     const state = defaultState();
     state.onDelete = () => ({ throws: 'socket hang up' });
     const { harness } = await harnessFor(state);
-    expect(out(await confirmed(harness, CANCEL, { appointmentId: '7001' })).status).toBe('unknown');
+    expect(out(await callConfirmed(harness, CANCEL, { appointmentId: '7001' })).status).toBe('unknown');
     await harness.close();
   });
 
@@ -374,7 +363,7 @@ describe('simplepractice_cancel_appointment', () => {
     const state = defaultState();
     state.onDelete = () => ({ status: 422, body: { errors: [{ title: 'Too late to cancel' }] } });
     const { harness } = await harnessFor(state);
-    const res = await confirmed(harness, CANCEL, { appointmentId: '7001' });
+    const res = await callConfirmed(harness, CANCEL, { appointmentId: '7001' });
     expect(res.isError).toBe(true);
     expect(JSON.stringify(res)).toMatch(/Too late to cancel/);
     await harness.close();
@@ -384,7 +373,7 @@ describe('simplepractice_cancel_appointment', () => {
     const state = defaultState();
     state.scheduled = [appointment({ client: { id: '300', type: 'clients', firstName: 'Sam', lastName: 'Rivera' } })];
     const { harness } = await harnessFor(state);
-    const res = await phase1(harness, CANCEL, { appointmentId: '7001' });
+    const res = await confirmPreview(harness, CANCEL, { appointmentId: '7001' });
     expect(res.preview).toMatchObject({ clients: ['Sam Rivera'], shared: false });
     expect(res.preview).not.toHaveProperty('sharedWarning');
     await harness.close();
@@ -396,7 +385,7 @@ describe('simplepractice_withdraw_request', () => {
     const state = defaultState();
     state.requested.push(appointment({ id: '7005', confirmationStatus: 'Pending' }));
     const { harness, writes } = await harnessFor(state);
-    const res = out(await confirmed(harness, WITHDRAW, { appointmentId: '7005' }));
+    const res = out(await callConfirmed(harness, WITHDRAW, { appointmentId: '7005' }));
     expect(res.status).toBe('withdrawn');
     expect(writes()).toEqual([expect.objectContaining({ method: 'DELETE', path: '/appointments/7005' })]);
     await harness.close();
@@ -417,7 +406,7 @@ describe('simplepractice_withdraw_request', () => {
 describe('simplepractice_request_appointment', () => {
   it('previews the request and changes nothing', async () => {
     const { harness, writes } = await harnessFor();
-    const res = await phase1(harness, REQUEST, { ...BOOKING, message: 'Hello' });
+    const res = await confirmPreview(harness, REQUEST, { ...BOOKING, message: 'Hello' });
     expect(res.preview).toEqual({
       wouldDo: 'Request this appointment from the practice',
       practice: { name: 'Example Counseling', portal: 'examplecounseling.clientsecure.me', timeZone: 'America/New_York' },
@@ -442,7 +431,7 @@ describe('simplepractice_request_appointment', () => {
 
   it('holds the slot, then submits the request as the portal does', async () => {
     const { harness, writes } = await harnessFor();
-    const res = out(await confirmed(harness, REQUEST, { ...BOOKING, message: 'Hello' }));
+    const res = out(await callConfirmed(harness, REQUEST, { ...BOOKING, message: 'Hello' }));
     const [reservation, request] = writes();
     expect(reservation).toMatchObject({ method: 'POST', path: '/reservations' });
     expect(reservation.query.get('fields[reservations]')).toBe('id');
@@ -476,7 +465,7 @@ describe('simplepractice_request_appointment', () => {
     state.practice.autoAcceptAppointmentRequests = true;
     state.onAppointment = () => ({ status: 201, body: { data: { id: '7002', type: 'appointments', attributes: { confirmationStatus: 'Show' } } } });
     const { harness, writes } = await harnessFor(state);
-    const preview = await phase1(harness, REQUEST, BOOKING);
+    const preview = (await confirmPreview(harness, REQUEST, BOOKING)) as any;
     expect(preview.preview.note).toMatch(/auto-accepts/);
     const res = out(await harness.callTool(REQUEST, { ...BOOKING, confirmToken: preview.confirmToken }));
     expect(writes()[1].body).not.toHaveProperty('data[attributes][visitReason]');
@@ -488,7 +477,7 @@ describe('simplepractice_request_appointment', () => {
     const state = defaultState();
     state.onAppointment = () => ({ status: 201, raw: '' });
     const { harness } = await harnessFor(state);
-    const res = out(await confirmed(harness, REQUEST, BOOKING));
+    const res = out(await callConfirmed(harness, REQUEST, BOOKING));
     expect(res.appointment).toMatchObject({ id: null, status: 'requested' });
     await harness.close();
   });
@@ -505,7 +494,7 @@ describe('simplepractice_request_appointment', () => {
   it('refuses, before acting, when the slot is taken after approval', async () => {
     const state = defaultState();
     const { harness, writes } = await harnessFor(state);
-    const preview = await phase1(harness, REQUEST, BOOKING);
+    const preview = await confirmPreview(harness, REQUEST, BOOKING);
     state.spots = [];
     const res = await harness.callTool(REQUEST, { ...BOOKING, confirmToken: preview.confirmToken });
     expect(res.isError).toBe(true);
@@ -548,7 +537,7 @@ describe('simplepractice_request_appointment', () => {
 
   it('refuses a token reused with a changed message', async () => {
     const { harness, writes } = await harnessFor();
-    const preview = await phase1(harness, REQUEST, { ...BOOKING, message: 'A' });
+    const preview = await confirmPreview(harness, REQUEST, { ...BOOKING, message: 'A' });
     const res = await harness.callTool(REQUEST, { ...BOOKING, message: 'B', confirmToken: preview.confirmToken });
     expect(res.isError).toBe(true);
     expect(writes()).toHaveLength(0);
@@ -559,7 +548,7 @@ describe('simplepractice_request_appointment', () => {
     const state = defaultState();
     state.onReservation = () => ({ status: 422, body: { errors: [{ title: 'Slot is no longer available' }] } });
     const { harness, writes } = await harnessFor(state);
-    const res = await confirmed(harness, REQUEST, BOOKING);
+    const res = await callConfirmed(harness, REQUEST, BOOKING);
     expect(res.isError).toBe(true);
     expect(JSON.stringify(res)).toMatch(/could not be held, so no request was made: Slot is no longer available/);
     expect(writes()).toHaveLength(1);
@@ -570,7 +559,7 @@ describe('simplepractice_request_appointment', () => {
     const state = defaultState();
     state.onAppointment = () => ({ status: 422, body: { errors: [{ title: 'Nope' }] } });
     const { harness } = await harnessFor(state);
-    const res = await confirmed(harness, REQUEST, BOOKING);
+    const res = await callConfirmed(harness, REQUEST, BOOKING);
     expect(res.isError).toBe(true);
     expect(JSON.stringify(res)).toMatch(/time was held, but the request itself was refused/);
     await harness.close();
@@ -580,7 +569,7 @@ describe('simplepractice_request_appointment', () => {
     const state = defaultState();
     state.onReservation = () => ({ status: 504, raw: 'gateway timeout' });
     const { harness, writes } = await harnessFor(state);
-    const res = out(await confirmed(harness, REQUEST, BOOKING));
+    const res = out(await callConfirmed(harness, REQUEST, BOOKING));
     expect(res.status).toBe('unknown');
     expect(writes()).toHaveLength(1);
     await harness.close();
@@ -590,7 +579,7 @@ describe('simplepractice_request_appointment', () => {
     const state = defaultState();
     state.onAppointment = () => ({ throws: 'ECONNRESET' });
     const { harness, writes } = await harnessFor(state);
-    const res = out(await confirmed(harness, REQUEST, BOOKING));
+    const res = out(await callConfirmed(harness, REQUEST, BOOKING));
     expect(res.status).toBe('unknown');
     expect(writes()).toHaveLength(2);
     await harness.close();
@@ -604,7 +593,7 @@ describe('simplepractice_reschedule_appointment', () => {
 
   it('previews the current and the new time, the people on it and the policy, and changes nothing', async () => {
     const { harness, writes } = await harnessFor();
-    const res = await phase1(harness, RESCHEDULE, ARGS);
+    const res = await confirmPreview(harness, RESCHEDULE, ARGS);
     expect(res.preview).toMatchObject({
       wouldDo: expect.stringMatching(/Request the new time, then cancel the current appointment only once/),
       practice: { name: 'Example Counseling' },
@@ -627,7 +616,7 @@ describe('simplepractice_reschedule_appointment', () => {
 
   it('requests first, then cancels — for the people on the appointment', async () => {
     const { harness, writes } = await harnessFor();
-    const res = out(await confirmed(harness, RESCHEDULE, { ...ARGS, message: 'Moving a week' }));
+    const res = out(await callConfirmed(harness, RESCHEDULE, { ...ARGS, message: 'Moving a week' }));
     expect(writes().map((w) => `${w.method} ${w.path}`)).toEqual([
       'POST /reservations',
       'POST /appointments',
@@ -652,7 +641,7 @@ describe('simplepractice_reschedule_appointment', () => {
     const state = defaultState();
     state.onReservation = () => ({ status: 422, body: { errors: [{ title: 'Taken' }] } });
     const { harness, writes } = await harnessFor(state);
-    const res = await confirmed(harness, RESCHEDULE, ARGS);
+    const res = await callConfirmed(harness, RESCHEDULE, ARGS);
     expect(res.isError).toBe(true);
     expect(out(res)).toMatchObject({
       status: 'not-rescheduled',
@@ -667,7 +656,7 @@ describe('simplepractice_reschedule_appointment', () => {
     const state = defaultState();
     state.onAppointment = () => ({ status: 500, raw: 'oops' });
     const { harness, writes } = await harnessFor(state);
-    const res = out(await confirmed(harness, RESCHEDULE, ARGS));
+    const res = out(await callConfirmed(harness, RESCHEDULE, ARGS));
     expect(res).toMatchObject({ status: 'unknown', newRequest: expect.stringMatching(/unknown/) });
     expect(res.currentAppointment.state).toMatch(/NOT cancelled/);
     expect(writes().some((w) => w.method === 'DELETE')).toBe(false);
@@ -678,7 +667,7 @@ describe('simplepractice_reschedule_appointment', () => {
     const state = defaultState();
     state.onDelete = () => ({ status: 422, body: { errors: [{ title: 'Cancellation window passed' }] } });
     const { harness } = await harnessFor(state);
-    const res = await confirmed(harness, RESCHEDULE, ARGS);
+    const res = await callConfirmed(harness, RESCHEDULE, ARGS);
     expect(res.isError).toBe(true);
     expect(out(res)).toMatchObject({
       status: 'partial',
@@ -694,7 +683,7 @@ describe('simplepractice_reschedule_appointment', () => {
     const state = defaultState();
     state.onDelete = () => ({ status: 502, raw: 'bad gateway' });
     const { harness, writes } = await harnessFor(state);
-    const res = out(await confirmed(harness, RESCHEDULE, ARGS));
+    const res = out(await callConfirmed(harness, RESCHEDULE, ARGS));
     expect(res).toMatchObject({ status: 'partial', currentAppointment: { state: expect.stringMatching(/^unknown/) } });
     expect(res.note).toMatch(/Do NOT retry/);
     expect(writes().filter((w) => w.method === 'DELETE')).toHaveLength(1);
@@ -703,7 +692,7 @@ describe('simplepractice_reschedule_appointment', () => {
 
   it('takes an explicit service, clinician and location', async () => {
     const { harness } = await harnessFor();
-    const res = await phase1(harness, RESCHEDULE, { ...ARGS, serviceId: '401', clinicianId: '101', locationId: '202' });
+    const res = (await confirmPreview(harness, RESCHEDULE, { ...ARGS, serviceId: '401', clinicianId: '101', locationId: '202' })) as any;
     expect(res.preview.new.location).toMatchObject({ kind: 'in-person', name: 'Main Office' });
     await harness.close();
   });
@@ -763,7 +752,7 @@ describe('simplepractice_reschedule_appointment', () => {
     const state = defaultState();
     state.scheduled = [appointment({ client: undefined })];
     const { harness, writes } = await harnessFor(state);
-    await confirmed(harness, RESCHEDULE, ARGS);
+    await callConfirmed(harness, RESCHEDULE, ARGS);
     expect(writes()[1].body).toMatchObject({ 'data[relationships][client][data][id]': '300' });
     await harness.close();
   });
@@ -771,7 +760,7 @@ describe('simplepractice_reschedule_appointment', () => {
   it('refuses, with a fresh preview, when the appointment changes after approval', async () => {
     const state = defaultState();
     const { harness, writes } = await harnessFor(state);
-    const preview = await phase1(harness, RESCHEDULE, ARGS);
+    const preview = await confirmPreview(harness, RESCHEDULE, ARGS);
     let reads = 0;
     state.afterAppointmentsRead = () => {
       if (++reads === 1) state.scheduled = [appointment({ fee: '175.0' })];
@@ -806,7 +795,7 @@ describe('a portal that leaves fields out', () => {
 
   it('previews a cancel with nulls where the portal sent nothing, and names a nameless client by id', async () => {
     const { harness } = await harnessFor(sparse());
-    const res = await phase1(harness, CANCEL, { appointmentId: '7001' });
+    const res = (await confirmPreview(harness, CANCEL, { appointmentId: '7001' })) as any;
     expect(res.preview.appointment).toMatchObject({ when: null, start: null, end: null, clinician: null, fee: null });
     expect(res.preview.clients).toEqual(['clients 301']);
     expect(res.preview.cancellationPolicy).toMatchObject({ clientMayCancelInPortal: null, cancellationNoticeHours: null });
@@ -815,7 +804,7 @@ describe('a portal that leaves fields out', () => {
 
   it('previews a request for a slot with no end and a nameless clinician', async () => {
     const { harness } = await harnessFor(sparse());
-    const res = await phase1(harness, REQUEST, BOOKING);
+    const res = (await confirmPreview(harness, REQUEST, BOOKING)) as any;
     expect(res.preview.requested).toMatchObject({ end: null, clinician: null, when: 'Thu, 12/10/2026, 1:00 PM EST' });
     await harness.close();
   });

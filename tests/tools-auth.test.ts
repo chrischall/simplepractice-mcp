@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
+import { callConfirmed, createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
 import { registerAuthTools } from '../src/tools/auth.js';
 import { makeClient, type StubResponse } from './helpers.js';
 
@@ -25,19 +25,6 @@ async function harnessFor(responses: StubResponse[] = [], elicitation?: Elicit) 
 const SEND = 'simplepractice_request_sign_in_link';
 const SENT = { status: 202, body: { data: { attributes: { expiresIn: '24 hours' } } } };
 
-/**
- * Phase 1 of the confirm-token flow (a harness with no elicitation handler is a
- * client that cannot be prompted), then phase 2 with the token it returned.
- */
-async function confirmed(
-  harness: Awaited<ReturnType<typeof harnessFor>>['harness'],
-  args: Record<string, unknown>
-) {
-  const preview = parseToolResult<any>(await harness.callTool(SEND, args));
-  expect(preview.status).toBe('confirmation-required');
-  return harness.callTool(SEND, { ...args, confirmToken: preview.confirmToken });
-}
-
 describe('simplepractice_request_sign_in_link', () => {
   it('makes NO network call on the first call, and previews what it would send', async () => {
     const { harness, calls } = await harnessFor([]);
@@ -59,7 +46,7 @@ describe('simplepractice_request_sign_in_link', () => {
 
   it('sends exactly once with the returned token, and points at the next step', async () => {
     const { harness, calls } = await harnessFor([SENT]);
-    const out = parseToolResult<any>(await confirmed(harness, { email: 'a@example.com' }));
+    const out = parseToolResult<any>(await callConfirmed(harness, SEND, { email: 'a@example.com' }));
     expect(calls).toHaveLength(1);
     expect(out.sent).toBe(true);
     expect(out.expiresIn).toBe('24 hours');
@@ -154,7 +141,7 @@ describe('simplepractice_request_sign_in_link', () => {
 
   it('does not claim the address has an account', async () => {
     const { harness } = await harnessFor([{ status: 202, body: { data: {} } }]);
-    const out = parseToolResult<any>(await confirmed(harness, { email: 'nobody@example.com' }));
+    const out = parseToolResult<any>(await callConfirmed(harness, SEND, { email: 'nobody@example.com' }));
     // The API answers identically for unknown addresses, by design.
     expect(out.note).toMatch(/same whether or not the address has an account/);
     await harness.close();
@@ -174,7 +161,7 @@ describe('simplepractice_request_sign_in_link', () => {
     const { harness } = await harnessFor([
       { status: 429, body: { errors: [{ title: 'Email request limit reached' }] } },
     ]);
-    const result = await confirmed(harness, { email: 'a@example.com' });
+    const result = await callConfirmed(harness, SEND, { email: 'a@example.com' });
     expect(result.isError).toBe(true);
     const text = JSON.stringify(result.content);
     expect(text).toContain('Email request limit reached');
@@ -374,7 +361,7 @@ describe('naming the practice on the request tool', () => {
       { status: 202, body: { data: { attributes: { expiresIn: '24 hours' } } } },
     ]);
     const out = parseToolResult<any>(
-      await confirmed(harness, { email: 'a@example.com', practice: 'otherpractice' })
+      await callConfirmed(harness, SEND, { email: 'a@example.com', practice: 'otherpractice' })
     );
     expect(calls[0].url).toBe(
       'https://otherpractice.clientsecure.me/client-portal-api/sign-in-tokens'
@@ -418,7 +405,7 @@ describe('naming the practice on the request tool', () => {
     const { harness, client } = await harnessFor([
       { status: 429, body: { errors: [{ title: 'Email request limit reached' }] } },
     ]);
-    const result = await confirmed(harness, { email: 'a@example.com', practice: 'otherpractice' });
+    const result = await callConfirmed(harness, SEND, { email: 'a@example.com', practice: 'otherpractice' });
     expect(result.isError).toBe(true);
     expect(client.portalHost()).toBe('achievebalancetherapy.clientsecure.me');
     await harness.close();
@@ -428,7 +415,7 @@ describe('naming the practice on the request tool', () => {
     const { harness, client } = await harnessFor([
       { status: 202, body: { data: { attributes: { expiresIn: '24 hours' } } } },
     ]);
-    await confirmed(harness, { email: 'a@example.com', practice: 'otherpractice' });
+    await callConfirmed(harness, SEND, { email: 'a@example.com', practice: 'otherpractice' });
     expect(client.portalHost()).toBe('otherpractice.clientsecure.me');
     expect(client.practiceSource()).toBe('link');
     await harness.close();

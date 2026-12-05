@@ -1,8 +1,17 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { createTestHarness } from '@chrischall/mcp-utils/test';
+import {
+  createTestHarness,
+  expectMintHintContract,
+  listRegisteredTools,
+  mintHintReport,
+  textOf,
+} from '@chrischall/mcp-utils/test';
+import type { McpServer } from '@modelcontextprotocol/server';
+import type { MintHint } from '@chrischall/mcp-utils/mint';
 import { registerAuthTools } from '../src/tools/auth.js';
 import { registerAccountTools } from '../src/tools/account.js';
 import { registerAppointmentTools } from '../src/tools/appointments.js';
+import { registerScheduleTools } from '../src/tools/schedule.js';
 import { registerBillingTools } from '../src/tools/billing.js';
 import { registerDocumentTools } from '../src/tools/documents.js';
 import { registerHealthcheckTools } from '../src/tools/health.js';
@@ -16,22 +25,16 @@ const REGISTRARS = [
   registerAuthTools,
   registerAccountTools,
   registerAppointmentTools,
+  registerScheduleTools,
   registerBillingTools,
   registerDocumentTools,
   registerHealthcheckTools,
 ];
 
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food'];
-const INTENTS = ['whats-new', 'whats-due', 'whats-on', 'lookup', 'turn-on-off', 'send', 'change', 'other'];
-const CANONICAL_INTENTS = ['whats-new', 'whats-due', 'whats-on'];
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
+type Listed = Awaited<ReturnType<typeof listRegisteredTools>>[number];
 
-type Listed = {
-  name: string;
-  inputSchema: { properties?: Record<string, any> };
-  annotations?: { readOnlyHint?: boolean };
-  _meta?: { mint?: Record<string, any> };
-};
+/** A served tool's hint, typed for the per-repo assertions below. */
+const mintOf = (t: Listed) => t._meta?.mint as MintHint | undefined;
 
 const saved = { ...process.env };
 beforeEach(() => {
@@ -51,119 +54,85 @@ async function harness(responses: StubResponse[] = []) {
   });
 }
 
+/** The full served tool list — annotations, inputSchema and `_meta` included. */
 async function served(): Promise<Listed[]> {
-  const h = await harness();
-  const { tools } = await h.client.listTools();
-  await h.close();
-  return tools as Listed[];
+  const { client } = makeSignedInClient();
+  return listRegisteredTools(REGISTRARS.map((register) => (server: McpServer) => register(server, client)));
 }
 
-/** The intent every tool declares — this table is the assertion. */
-const EXPECTED_INTENT: Record<string, string> = {
-  simplepractice_session_status: 'lookup',
-  simplepractice_request_sign_in_link: 'other',
-  simplepractice_verify_sign_in_token: 'other',
-  simplepractice_verify_sign_in_pin: 'other',
-  simplepractice_sign_out: 'other',
-  simplepractice_get_account: 'lookup',
-  simplepractice_list_appointments: 'whats-on',
-  simplepractice_list_billing_items: 'lookup',
-  simplepractice_get_billing_overview: 'lookup',
-  simplepractice_list_payment_methods: 'lookup',
-  simplepractice_list_document_requests: 'whats-due',
-  simplepractice_get_document_request: 'lookup',
-  simplepractice_list_documents: 'lookup',
-  simplepractice_list_announcements: 'whats-new',
+/**
+ * The intent every tool declares — this table is the decision; the mcp-utils
+ * kit only checks the contract's rules. Only the healthcheck is unhinted.
+ */
+const EXPECTED_BY_INTENT: Record<string, string[]> = {
+  lookup: [
+    'simplepractice_find_slots',
+    'simplepractice_get_account',
+    'simplepractice_get_billing_overview',
+    'simplepractice_get_document_request',
+    'simplepractice_list_billing_items',
+    'simplepractice_list_documents',
+    'simplepractice_list_payment_methods',
+    'simplepractice_list_services',
+    'simplepractice_session_status',
+  ],
+  other: [
+    'simplepractice_request_sign_in_link',
+    'simplepractice_sign_out',
+    'simplepractice_verify_sign_in_pin',
+    'simplepractice_verify_sign_in_token',
+  ],
+  change: [
+    'simplepractice_cancel_appointment',
+    'simplepractice_request_appointment',
+    'simplepractice_reschedule_appointment',
+    'simplepractice_withdraw_request',
+  ],
+  'whats-on': ['simplepractice_list_appointments'],
+  'whats-due': ['simplepractice_list_document_requests'],
+  'whats-new': ['simplepractice_list_announcements'],
 };
 
-const CANONICAL = {
-  simplepractice_list_announcements: 'whats-new',
-  simplepractice_list_document_requests: 'whats-due',
-  simplepractice_list_appointments: 'whats-on',
-};
-
-function textOf(result: unknown): string {
-  const content = (result as { content: Array<{ type: string; text: string }> }).content;
-  return content.map((c) => c.text).join('\n');
-}
+const CANONICAL = [
+  'simplepractice_list_announcements',
+  'simplepractice_list_appointments',
+  'simplepractice_list_document_requests',
+];
 
 /** `title — <ISO date | no date> — <status>`, at most 120 characters. */
 const BRIEF_SHAPE = /^.+ — (\d{4}-\d{2}-\d{2}|no date) — \S.*$/;
 
 describe('_meta.mint on the served tool list', () => {
-  it('names every served tool, so a new tool cannot skip the decision', async () => {
-    const names = (await served()).map((t) => t.name).sort();
-    expect(names).toEqual([...Object.keys(EXPECTED_INTENT), 'simplepractice_healthcheck'].sort());
+  it('meets the host contract: every tool but the healthcheck hinted, health domain, one canonical per read intent', async () => {
+    expectMintHintContract(await served(), { prefix: 'simplepractice', domain: 'health' });
   });
 
-  it('leaves only the mcp-utils healthcheck unhinted', async () => {
-    const unhinted = (await served()).filter((t) => !t._meta?.mint).map((t) => t.name);
-    expect(unhinted).toEqual(['simplepractice_healthcheck']);
-  });
-
-  it.each(Object.entries(EXPECTED_INTENT))('%s declares domain health and intent %s', async (name, intent) => {
-    const mint = (await served()).find((t) => t.name === name)?._meta?.mint;
-    expect(mint).toBeDefined();
-    expect(mint!.domain).toBe('health');
-    expect(mint!.intent).toBe(intent);
-  });
-
-  it('every hint is shaped per the host contract', async () => {
-    for (const t of await served()) {
-      const mint = t._meta?.mint;
-      if (!mint) continue;
-      const props = t.inputSchema.properties ?? {};
-      expect(Object.keys(mint).filter((k) => !KEYS.includes(k)), t.name).toEqual([]);
-      expect(DOMAINS, t.name).toContain(mint.domain);
-      expect(INTENTS, t.name).toContain(mint.intent);
-      if ('canonical' in mint) {
-        expect(mint.canonical, t.name).toBe(true);
-        expect(t.annotations?.readOnlyHint, t.name).toBe(true);
-        expect(CANONICAL_INTENTS, t.name).toContain(mint.intent);
-      }
-      if ('subject' in mint) expect(props, t.name).toHaveProperty(mint.subject);
-      if ('when' in mint) {
-        expect(Object.keys(mint.when).sort(), t.name).toEqual(['end', 'start']);
-        expect(props, t.name).toHaveProperty(mint.when.start);
-        expect(props, t.name).toHaveProperty(mint.when.end);
-      }
-      if ('aliases' in mint) {
-        expect(mint.aliases.length, t.name).toBeGreaterThan(0);
-        expect(mint.aliases.length, t.name).toBeLessThanOrEqual(8);
-        for (const a of mint.aliases) {
-          expect(a.length, t.name).toBeLessThanOrEqual(40);
-          expect(a, t.name).toBe(a.toLowerCase());
-        }
-      }
-    }
-  });
-
-  it('marks one canonical read per what’s-new / what’s-due / what’s-on', async () => {
-    const tools = await served();
-    const canonical = tools.filter((t) => t._meta?.mint?.canonical === true);
-    expect(Object.fromEntries(canonical.map((t) => [t.name, t._meta!.mint!.intent]))).toEqual(CANONICAL);
-    for (const intent of CANONICAL_INTENTS) {
-      expect(canonical.filter((t) => t._meta!.mint!.intent === intent).length, intent).toBeLessThanOrEqual(1);
-    }
+  it('declares the intended intent on every tool, and marks the three canonical reads', async () => {
+    const report = mintHintReport(await served(), { prefix: 'simplepractice', domain: 'health' });
+    const sorted = Object.fromEntries(Object.entries(report.byIntent).map(([k, v]) => [k, [...v].sort()]));
+    expect(sorted).toEqual(EXPECTED_BY_INTENT);
+    expect([...report.canonical].sort()).toEqual(CANONICAL);
+    expect(report.missing).toEqual([]);
   });
 
   it('declares no subject or range: one portal login answers for the signed-in client only, and no canonical read takes a range', async () => {
     for (const t of await served()) {
-      expect(t._meta?.mint ?? {}, t.name).not.toHaveProperty('subject');
-      expect(t._meta?.mint ?? {}, t.name).not.toHaveProperty('when');
+      expect(mintOf(t) ?? {}, t.name).not.toHaveProperty('subject');
+      expect(mintOf(t) ?? {}, t.name).not.toHaveProperty('when');
     }
   });
 
   it('every canonical read accepts view "brief"', async () => {
     for (const t of await served()) {
-      if (t._meta?.mint?.canonical !== true) continue;
-      expect(t.inputSchema.properties?.view?.enum, t.name).toContain('brief');
+      if (mintOf(t)?.canonical !== true) continue;
+      const view = (t.inputSchema?.properties as Record<string, { enum?: string[] }> | undefined)?.view;
+      expect(view?.enum, t.name).toContain('brief');
     }
   });
 
   it('aliases are words a person says, never tool names', async () => {
     for (const t of await served()) {
-      for (const a of t._meta?.mint?.aliases ?? []) expect(a, t.name).not.toMatch(/simplepractice|_/);
+      for (const a of mintOf(t)?.aliases ?? []) expect(a, t.name).not.toMatch(/simplepractice|_/);
     }
   });
 });
@@ -174,7 +143,7 @@ describe('_meta.mint on the served tool list', () => {
  * carries practice-written text (service and clinician names, document
  * titles, announcement titles). Returns the lines.
  */
-function briefOf(result: unknown): string[] {
+function briefOf(result: Parameters<typeof textOf>[0]): string[] {
   const text = textOf(result);
   expect(text).not.toMatch(/\n/);
   const env = JSON.parse(text);
