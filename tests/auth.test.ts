@@ -298,20 +298,16 @@ describe('the practice the sign-in link names', () => {
       const fetchImpl = (async (url: string) => {
         urls.push(url);
         const host = new URL(url).host;
-        const respond = (ok: boolean) =>
-          ({
-            ok,
-            status: ok ? 200 : 401,
-            headers: (() => {
-              const h = new Headers();
-              if (ok) h.append('set-cookie', `simplepractice-session=${host}`);
-              return h;
-            })(),
-            text: async () =>
-              ok
-                ? JSON.stringify({ data: { meta: { status: 'verified' } } })
-                : JSON.stringify({ errors: [{ title: `rejected at ${host}` }] }),
-          }) as unknown as Response;
+        const respond = (ok: boolean) => {
+          const headers = new Headers();
+          if (ok) headers.append('set-cookie', `simplepractice-session=${host}`);
+          return new Response(
+            ok
+              ? JSON.stringify({ data: { meta: { status: 'verified' } } })
+              : JSON.stringify({ errors: [{ title: `rejected at ${host}` }] }),
+            { status: ok ? 200 : 401, headers }
+          );
+        };
         if (!url.includes('/sessions/')) return respond(true);
         const { ok } = await new Promise<{ ok: boolean }>((resolve) => releases.set(host, resolve));
         return respond(ok);

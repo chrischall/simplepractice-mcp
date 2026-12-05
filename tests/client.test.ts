@@ -7,7 +7,6 @@ import { SessionStore } from '@chrischall/mcp-utils/session';
 import {
   buildQuery,
   OutcomeUnknownError,
-  readSetCookie,
   SimplePracticeClient,
   type PortalSession,
 } from '../src/client.js';
@@ -42,25 +41,6 @@ describe('buildQuery', () => {
 
   it('is empty for no params', () => {
     expect(buildQuery({})).toBe('');
-  });
-});
-
-describe('readSetCookie', () => {
-  it('prefers getSetCookie when the runtime has it', () => {
-    const headers = new Headers();
-    headers.append('set-cookie', 'a=1');
-    headers.append('set-cookie', 'b=2');
-    expect(readSetCookie({ headers })).toEqual(['a=1', 'b=2']);
-  });
-
-  it('falls back to the joined header', () => {
-    const headers = { get: (n: string) => (n === 'set-cookie' ? 'a=1' : null) } as unknown as Headers;
-    expect(readSetCookie({ headers })).toEqual(['a=1']);
-  });
-
-  it('is empty when nothing was set', () => {
-    const headers = { get: () => null } as unknown as Headers;
-    expect(readSetCookie({ headers })).toEqual([]);
   });
 });
 
@@ -350,7 +330,7 @@ describe('request', () => {
     const { client } = makeSignedInClient([
       { raw: '<!doctype html><title>Sign in</title>', contentType: 'text/html' },
     ]);
-    const err = await client.list('/appointments').catch((e: McpToolError) => e);
+    const err = (await client.list('/appointments').catch((e: unknown) => e)) as McpToolError;
     expect(err.message).toContain('/appointments');
     expect(err.hint).toMatch(/not an API endpoint/);
     expect(err.hint).toMatch(/session expired/);
@@ -387,7 +367,7 @@ describe('request deadlines and cancellation (fleet-audit#707)', () => {
       requestTimeoutMs: 20,
     });
     client.saveSession('simplepractice-session=x');
-    const err = await client.list('/appointments').catch((e: McpToolError) => e);
+    const err = (await client.list('/appointments').catch((e: unknown) => e)) as McpToolError;
     expect(err).toBeInstanceOf(McpToolError);
     expect(err.message).toMatch(new RegExp(`Could not reach ${HOST}`));
     // The healthcheck classifies on /timeout|timed out/ — it must be able to.
@@ -409,17 +389,17 @@ describe('request deadlines and cancellation (fleet-audit#707)', () => {
 
   it('wraps a connection reset while reading the body like any other transport failure', async () => {
     const fetchImpl = (async () =>
-      ({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        text: async () => {
-          throw new TypeError('terminated');
-        },
-      }) as unknown as Response) as unknown as typeof fetch;
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new TypeError('terminated'));
+          },
+        }),
+        { status: 200 }
+      )) as unknown as typeof fetch;
     const client = new SimplePracticeClient({ fetchImpl, store: tempStore() });
     client.saveSession('simplepractice-session=x');
-    const err = await client.list('/appointments').catch((e: McpToolError) => e);
+    const err = (await client.list('/appointments').catch((e: unknown) => e)) as McpToolError;
     expect(err).toBeInstanceOf(McpToolError);
     expect(err.message).toMatch(new RegExp(`Could not reach ${HOST}: terminated`));
   });
@@ -445,7 +425,7 @@ describe('session persistence', () => {
 describe('401 diagnosis depends on which endpoint failed', () => {
   it('blames a stale session on a data endpoint', async () => {
     const { client } = makeSignedInClient([{ status: 401, body: { errors: [{ title: 'nope' }] } }]);
-    const err = await client.list('/appointments').catch((e: McpToolError) => e);
+    const err = (await client.list('/appointments').catch((e: unknown) => e)) as McpToolError;
     expect(err.hint).toMatch(/portal session has expired/);
   });
 
@@ -457,9 +437,9 @@ describe('401 diagnosis depends on which endpoint failed', () => {
     const { client } = makeClient([
       { status: 401, body: { errors: [{ title: 'Authorization has already been used or expired' }] } },
     ]);
-    const err = await client
+    const err = (await client
       .request('/sessions/token', { method: 'POST', anonymous: true, body: {} })
-      .catch((e: McpToolError) => e);
+      .catch((e: unknown) => e)) as McpToolError;
     expect(err.hint).toMatch(/single-use/);
     expect(err.hint).not.toMatch(/portal session has expired/);
   });

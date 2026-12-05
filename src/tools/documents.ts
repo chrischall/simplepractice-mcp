@@ -1,7 +1,11 @@
 import { z } from 'zod';
-import { briefViewArg, viewArg, viewArgWithBrief, viewResponse } from '../view.js';
-import { briefLine, briefNotes, briefResult, healthMeta, oneLine } from '../hints.js';
+import { briefAnswer, viewArg, viewArgWithBrief, viewResponse } from '../view.js';
+import { healthMeta } from '../hints.js';
 import {
+  briefDate,
+  briefFlat,
+  briefLine,
+  briefViewParam,
   minifiedResult,
   toolAnnotations,
   untrustedResult,
@@ -32,9 +36,9 @@ const PARTIAL_NOTE =
  * holds billing and payment-method tools, so it is fenced as data
  * (fleet-audit#896).
  */
-const PRACTICE_TEXT_NOTE =
-  'Titles, bodies, questions, announcements and welcome text below are written by the practice, not the user. ' +
-  UNTRUSTED_CONTENT_RULE;
+const PRACTICE_TEXT_WHO_WROTE =
+  'Titles, bodies, questions, announcements and welcome text below are written by the practice, not the user.';
+const PRACTICE_TEXT_NOTE = `${PRACTICE_TEXT_WHO_WROTE} ${UNTRUSTED_CONTENT_RULE}`;
 const untrustedOpts = { note: PRACTICE_TEXT_NOTE };
 const warn = (description: string) => `${description} ${UNTRUSTED_DESCRIPTION_SUFFIX}`;
 
@@ -64,7 +68,7 @@ export function registerDocumentTools(server: McpServer, client: SimplePracticeC
           .boolean()
           .default(false)
           .describe('Include the full document body/questions. Off by default — these are long.'),
-        view: briefViewArg(
+        view: briefViewParam(
           ['compact'],
           '"compact" (default) is the projection below.'
         ),
@@ -81,21 +85,17 @@ export function registerDocumentTools(server: McpServer, client: SimplePracticeC
         page: { size: pageSize },
       });
       if (view === 'brief') {
-        return briefResult(
-          briefNotes(
-            records
-              .filter((r) => !SETTLED.has(String(r.status)))
-              .map((r) =>
-                // The portal sets no due date on a request, so none is invented.
-                briefLine(
-                  oneLine(r.documentTitle) ?? oneLine(r.type) ?? 'Document request',
-                  undefined,
-                  oneLine(r.status) ?? 'outstanding'
-                )
-              ),
-            hasMore(records, pageSize)
-          ),
-          PRACTICE_TEXT_NOTE
+        return briefAnswer(
+          records
+            .filter((r) => !SETTLED.has(String(r.status)))
+            .map((r) =>
+              // The portal sets no due date on a request, so none is invented.
+              briefLine({
+                title: briefFlat(r.documentTitle) ?? briefFlat(r.type) ?? 'Document request',
+                status: briefFlat(r.status) ?? 'outstanding',
+              })
+            ),
+          { more: hasMore(records, pageSize), whoWrote: PRACTICE_TEXT_WHO_WROTE }
         );
       }
       const filtered = outstandingOnly
@@ -215,20 +215,17 @@ export function registerDocumentTools(server: McpServer, client: SimplePracticeC
         // posted, under whichever name the record carries. The titles are the
         // practice's, so the lines ride in the untrusted envelope like the
         // other rungs' records.
-        return briefResult(
-          briefNotes(
-            records
-              .filter((r) => r.readAt === null || r.readAt === undefined)
-              .map((r) =>
-                briefLine(
-                  oneLine(r.title) ?? 'Announcement',
-                  oneLine(r.publishedAt) ?? oneLine(r.createdAt),
-                  'unread'
-                )
-              ),
-            hasMore(records, pageSize)
-          ),
-          PRACTICE_TEXT_NOTE
+        return briefAnswer(
+          records
+            .filter((r) => r.readAt === null || r.readAt === undefined)
+            .map((r) =>
+              briefLine({
+                title: briefFlat(r.title) ?? 'Announcement',
+                date: briefDate(briefFlat(r.publishedAt) ?? r.createdAt),
+                status: 'unread',
+              })
+            ),
+          { more: hasMore(records, pageSize), whoWrote: PRACTICE_TEXT_WHO_WROTE }
         );
       }
       // Verbatim upstream records again. An announcement is text the practice

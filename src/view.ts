@@ -1,6 +1,10 @@
-import { z } from 'zod';
 import {
+  BRIEF_MORE,
+  briefResult,
+  briefViewParam,
   minifiedResult,
+  UNTRUSTED_CONTENT_RULE,
+  untrustedResult,
   resolveView,
   stripMediaUrls,
   untrustedEnvelope,
@@ -36,22 +40,6 @@ const NOTE =
 /** The `view` parameter every read tool in this server takes. */
 export const viewArg = (): ReturnType<typeof viewParam> => viewParam(SP_VIEWS, { note: NOTE });
 
-const BRIEF_NOTE =
-  '"brief" answers one text line per item — title — <ISO date or "no date"> — <status> — for a host ' +
-  'that only needs to say what is there, with "-- " note lines for an empty or full page.';
-
-/**
- * The `view` parameter of a context-group canonical read (src/hints.ts): the
- * server's own rungs plus `brief`, which is not a fleet rung (mcp-utils'
- * `viewParam` refuses it) but the host contract's one-line-per-item answer.
- * `rungs` is the rungs this tool honours besides it.
- */
-export const briefViewArg = (rungs: readonly string[], what: string) =>
-  z
-    .enum(['brief', ...rungs] as [string, ...string[]])
-    .optional()
-    .describe(`${what} ${BRIEF_NOTE}`);
-
 /** Is this call asking for the slim rung? Replaces the old `compact` boolean. */
 export function isCompact(view: string | undefined): boolean {
   const rung: View = resolveView(view, SP_VIEWS);
@@ -75,5 +63,30 @@ export function viewResponse(
   return minifiedResult(untrustedNote ? untrustedEnvelope(shaped, { note: untrustedNote }) : shaped);
 }
 
-/** {@link viewArg}'s rungs plus `brief`, for this server's canonical reads that otherwise take {@link viewArg}. */
-export const viewArgWithBrief = () => briefViewArg(SP_VIEWS, NOTE);
+/**
+ * {@link viewArg}'s rungs plus `brief` (mcp-utils' context-groups rung), for
+ * this server's canonical reads (src/hints.ts) that otherwise take
+ * {@link viewArg}.
+ */
+export const viewArgWithBrief = () => briefViewParam(SP_VIEWS, NOTE);
+
+/**
+ * A `view: "brief"` answer: mcp-utils' {@link briefResult} over `lines`, with
+ * `-- more` when the page came back full.
+ *
+ * One deliberate difference: a full page with NO line to show answers
+ * `-- more` alone, never `-- none` then `-- more` (mcp-utils' `briefNotes`
+ * adds `-- none` whenever there are no item lines). These reads filter the
+ * page — outstanding paperwork, unread announcements — so the rows a full page
+ * could not read may hold exactly the item asked about, and "none" would be a
+ * claim this server cannot make.
+ */
+export function briefAnswer(
+  lines: readonly string[],
+  opts: { more: boolean; whoWrote: string }
+): ReturnType<typeof briefResult> {
+  if (lines.length === 0 && opts.more) {
+    return untrustedResult([BRIEF_MORE], { note: `${opts.whoWrote} ${UNTRUSTED_CONTENT_RULE}` });
+  }
+  return briefResult(lines, opts);
+}

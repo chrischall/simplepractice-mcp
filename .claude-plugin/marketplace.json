@@ -1,7 +1,7 @@
 {
   "name": "simplepractice",
   "owner": {
-    "name": "Chris Chall",
+    "name": "Chris Hall",
     "url": "https://github.com/chrischall"
   },
   "metadata": {
@@ -15,7 +15,7 @@
       "description": "Use a SimplePractice Client Portal — appointments (request, cancel or reschedule, after you confirm), invoices and superbills, documents to sign, and practice announcements. Signs in with the portal's own passwordless emailed link; requests go straight to the portal's JSON:API over your own session.",
       "version": "1.4.0",
       "author": {
-        "name": "Chris Chall",
+        "name": "Chris Hall",
         "url": "https://github.com/chrischall"
       },
       "homepage": "https://github.com/chrischall/simplepractice-mcp",

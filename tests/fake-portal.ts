@@ -198,12 +198,12 @@ export function fakePortal(state: PortalState = defaultState()) {
     if (reply.throws) throw new Error(reply.throws);
     const status = reply.status ?? 200;
     const text = reply.raw ?? JSON.stringify(reply.body ?? {});
-    return {
-      ok: status < 400,
+    // A real Response (null body where the status forbids one): the client
+    // streams the body through mcp-utils' fetchBounded.
+    return new Response([204, 205, 304].includes(status) ? null : text, {
       status,
       headers: new Headers({ 'content-type': reply.raw?.startsWith('<') ? 'text/html' : 'application/vnd.api+json' }),
-      text: async () => text,
-    } as unknown as Response;
+    });
   }) as unknown as typeof fetch;
 
   const client = new SimplePracticeClient({ fetchImpl, store: tempStore() });
