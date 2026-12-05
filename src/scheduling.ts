@@ -8,7 +8,7 @@
  * read-only way to confirm them. Keep that in mind before trusting a shape
  * here over a live observation.
  */
-import { hashConfirmPayload, McpToolError } from '@chrischall/mcp-utils';
+import { hashConfirmPayload, isValidTimeZone, McpToolError } from '@chrischall/mcp-utils';
 import { OutcomeUnknownError, type SimplePracticeClient } from './client.js';
 import { parseJsonString } from './jsonapi.js';
 
@@ -48,13 +48,7 @@ export interface ClientRef {
  * than throwing out of `Intl`.
  */
 export function usableTimeZone(tz: unknown): string {
-  if (typeof tz !== 'string' || !tz) return 'UTC';
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return tz;
-  } catch {
-    return 'UTC';
-  }
+  return typeof tz === 'string' && isValidTimeZone(tz) ? tz : 'UTC';
 }
 
 function personName(c: Rec): string {

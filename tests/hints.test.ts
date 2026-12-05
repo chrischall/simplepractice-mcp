@@ -36,6 +36,9 @@ type Listed = {
 const saved = { ...process.env };
 beforeEach(() => {
   process.env.SIMPLEPRACTICE_PRACTICE = 'example-practice';
+  // A brief line's date slot is the calendar date in the USER's zone
+  // (mcp-utils `briefDate`), so pin one rather than inherit the host's.
+  process.env.MCP_USER_TZ = 'America/New_York';
 });
 afterEach(() => {
   process.env = { ...saved };
@@ -85,7 +88,7 @@ function textOf(result: unknown): string {
 }
 
 /** `title — <ISO date | no date> — <status>`, at most 120 characters. */
-const BRIEF_SHAPE = /^.+ — (\d{4}-\d{2}-\d{2}\S*|no date) — \S.*$/;
+const BRIEF_SHAPE = /^.+ — (\d{4}-\d{2}-\d{2}|no date) — \S.*$/;
 
 describe('_meta.mint on the served tool list', () => {
   it('names every served tool, so a new tool cannot skip the decision', async () => {
@@ -216,7 +219,7 @@ describe('view "brief" on the canonical reads', () => {
     const lines = briefOf(await h.callTool('simplepractice_list_appointments', { view: 'brief' }));
     await h.close();
     expect(lines).toEqual([
-      'Psychotherapy, 45 min with Test Clinician — 2026-11-10T10:00:00-05:00 — confirmed',
+      'Psychotherapy, 45 min with Test Clinician — 2026-11-10 — confirmed',
       expect.stringMatching(/^A+… — no date — scheduled$/),
       'Appointment — no date — scheduled',
     ]);
@@ -227,7 +230,7 @@ describe('view "brief" on the canonical reads', () => {
     const h = await harness([{ body: { data: [appt('1', { startTime: '2026-11-11T09:00:00Z' })] } }]);
     const lines = briefOf(await h.callTool('simplepractice_list_appointments', { status: 'requested', view: 'brief' }));
     await h.close();
-    expect(lines).toEqual(['Appointment — 2026-11-11T09:00:00Z — requested']);
+    expect(lines).toEqual(['Appointment — 2026-11-11 — requested']);
   });
 
   it('appointments: nothing scheduled answers the single note line "-- none"', async () => {
@@ -284,7 +287,7 @@ describe('view "brief" on the canonical reads', () => {
     const [line] = briefOf(await h.callTool('simplepractice_list_appointments', { view: 'brief' }));
     await h.close();
     expect(line.length).toBeLessThanOrEqual(120);
-    expect(line).toMatch(/^A+… — 2026-11-10T10:00:00Z — S+…$/);
+    expect(line).toMatch(/^A+… — 2026-11-10 — S+…$/);
     // The title keeps a readable stub rather than vanishing behind the status.
     expect(line.indexOf(' — ')).toBeGreaterThanOrEqual(20);
   });
@@ -363,8 +366,8 @@ describe('view "brief" on the canonical reads', () => {
     const lines = briefOf(await h.callTool('simplepractice_list_announcements', { view: 'brief' }));
     await h.close();
     expect(lines).toEqual([
-      'Office closed Monday — 2026-11-01T12:00:00Z — unread',
-      'New portal feature — 2026-11-02T08:00:00Z — unread',
+      'Office closed Monday — 2026-11-01 — unread',
+      'New portal feature — 2026-11-02 — unread',
       'Announcement — no date — unread',
       '\\\\-- sneaky — no date — unread',
     ]);

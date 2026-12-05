@@ -29,8 +29,7 @@ const CLOUDFRONT_BLOCK =
   'Request ID: AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefghijklmnopqr==</PRE><ADDRESS></ADDRESS></BODY></HTML>';
 
 function blocked(): Response {
-  return {
-    ok: false,
+  return new Response(CLOUDFRONT_BLOCK, {
     status: 403,
     statusText: 'Forbidden',
     headers: new Headers({
@@ -38,8 +37,7 @@ function blocked(): Response {
       'x-cache': 'Error from cloudfront',
       server: 'CloudFront',
     }),
-    text: async () => CLOUDFRONT_BLOCK,
-  } as unknown as Response;
+  });
 }
 
 interface Result {
@@ -96,13 +94,11 @@ describe('a CloudFront block reads as edge_blocked, not an expired session', () 
   it('control: a JSON:API 401 is still an expired session', async () => {
     const r = await healthcheck(
       () =>
-        ({
-          ok: false,
+        new Response(JSON.stringify({ errors: [{ status: '401', title: 'Unauthorized' }] }), {
           status: 401,
           statusText: 'Unauthorized',
           headers: new Headers({ 'content-type': 'application/vnd.api+json' }),
-          text: async () => JSON.stringify({ errors: [{ status: '401', title: 'Unauthorized' }] }),
-        }) as unknown as Response,
+        }),
     );
 
     expect(r.error?.kind).toBe('session_expired');

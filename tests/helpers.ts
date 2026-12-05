@@ -44,12 +44,10 @@ export function stubFetch(responses: StubResponse[]): {
     });
     for (const cookie of next.setCookie ?? []) headers.append('set-cookie', cookie);
     const text = next.raw ?? JSON.stringify(next.body ?? {});
-    return {
-      ok: (next.status ?? 200) < 400,
-      status: next.status ?? 200,
-      headers,
-      text: async () => text,
-    } as unknown as Response;
+    // A real Response: the client reads the body through mcp-utils'
+    // fetchBounded, which streams it rather than calling text().
+    const status = next.status ?? 200;
+    return new Response([204, 205, 304].includes(status) ? null : text, { status, headers });
   }) as unknown as typeof fetch;
   return { fetchImpl, calls };
 }

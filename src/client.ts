@@ -1,11 +1,11 @@
 import {
-  EdgeBlockedError,
   McpToolError,
+  assertNotEdgeBlocked,
   currentCallSignal,
-  detectEdgeBlock,
   messageOf,
+  setCookiesOf,
+  fetchBounded,
   truncateErrorMessage,
-  withAmbientCancellation,
 } from '@chrischall/mcp-utils';
 import { SessionStore } from '@chrischall/mcp-utils/session';
 import {
@@ -350,27 +350,31 @@ export class SimplePracticeClient {
     const query = options.query ? buildQuery(options.query) : '';
     const url = `https://${host}/${API_NAMESPACE}${path}${query ? `?${query}` : ''}`;
 
-    // A deadline of our own, joined to the tool call's cancellation: whichever
-    // fires first aborts the request, including a body still streaming in.
-    const signal = withAmbientCancellation(AbortSignal.timeout(this.requestTimeoutMs));
+    // fetchBounded: a deadline of our own that stays armed through the body
+    // read (raced, so a body that ignores the abort is bounded too), joined to
+    // the tool call's cancellation — whichever fires first aborts the request.
     const method = options.method ?? 'GET';
     let response: Response;
     let raw: string;
     try {
-      response = await this.fetchImpl(url, {
-        method,
-        headers: this.headers(session, options.body !== undefined),
-        body: options.form
-          ? toFormData(options.form)
-          : options.body === undefined
-            ? undefined
-            : JSON.stringify(options.body),
-        redirect: 'manual',
-        signal,
-      });
+      const bounded = await fetchBounded(
+        url,
+        {
+          method,
+          headers: this.headers(session, options.body !== undefined),
+          body: options.form
+            ? toFormData(options.form)
+            : options.body === undefined
+              ? undefined
+              : JSON.stringify(options.body),
+          redirect: 'manual',
+        },
+        { timeoutMs: this.requestTimeoutMs, fetchImpl: this.fetchImpl, service: host }
+      );
       // Inside the try: a connection reset mid-body is a transport failure
       // like any other, not a raw TypeError.
-      raw = await response.text();
+      response = bounded.res;
+      raw = bounded.body;
     } catch (err) {
       // A write that may have left: whatever stopped us, the portal may still
       // have applied it, and "could not reach" would read as "safe to retry".
@@ -401,14 +405,10 @@ export class SimplePracticeClient {
       // the portal never saw the cookie: re-signing in will not help. Named
       // before throwForStatus, whose 401/403 copy says exactly that
       // (chrischall/mcp-host#1015).
-      const edge = detectEdgeBlock({ body: raw, headers: response.headers, status: response.status });
-      if (edge) {
-        throw new EdgeBlockedError(response.status, edge.vendor, {
-          service: host,
-          method,
-          path,
-        });
-      }
+      assertNotEdgeBlocked(
+        { body: raw, headers: response.headers, status: response.status },
+        { service: host, method, path }
+      );
       if (options.write && response.status >= 500) {
         throw new OutcomeUnknownError(method, path, `HTTP ${response.status}`, response.status);
       }
@@ -430,7 +430,7 @@ export class SimplePracticeClient {
       );
     }
 
-    return { document, setCookie: readSetCookie(response) };
+    return { document, setCookie: setCookiesOf(response.headers) };
   }
 
   /**
@@ -484,12 +484,4 @@ function toFormData(fields: Record<string, string>): FormData {
   const form = new FormData();
   for (const [key, value] of Object.entries(fields)) form.append(key, value);
   return form;
-}
-
-/** `getSetCookie()` where available, falling back to the joined header. */
-export function readSetCookie(response: Pick<Response, 'headers'>): string[] {
-  const headers = response.headers as Headers & { getSetCookie?: () => string[] };
-  if (typeof headers.getSetCookie === 'function') return headers.getSetCookie();
-  const joined = headers.get('set-cookie');
-  return joined ? [joined] : [];
 }

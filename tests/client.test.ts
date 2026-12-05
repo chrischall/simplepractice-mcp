@@ -7,7 +7,6 @@ import { SessionStore } from '@chrischall/mcp-utils/session';
 import {
   buildQuery,
   OutcomeUnknownError,
-  readSetCookie,
   SimplePracticeClient,
   type PortalSession,
 } from '../src/client.js';
@@ -42,25 +41,6 @@ describe('buildQuery', () => {
 
   it('is empty for no params', () => {
     expect(buildQuery({})).toBe('');
-  });
-});
-
-describe('readSetCookie', () => {
-  it('prefers getSetCookie when the runtime has it', () => {
-    const headers = new Headers();
-    headers.append('set-cookie', 'a=1');
-    headers.append('set-cookie', 'b=2');
-    expect(readSetCookie({ headers })).toEqual(['a=1', 'b=2']);
-  });
-
-  it('falls back to the joined header', () => {
-    const headers = { get: (n: string) => (n === 'set-cookie' ? 'a=1' : null) } as unknown as Headers;
-    expect(readSetCookie({ headers })).toEqual(['a=1']);
-  });
-
-  it('is empty when nothing was set', () => {
-    const headers = { get: () => null } as unknown as Headers;
-    expect(readSetCookie({ headers })).toEqual([]);
   });
 });
 
@@ -409,14 +389,14 @@ describe('request deadlines and cancellation (fleet-audit#707)', () => {
 
   it('wraps a connection reset while reading the body like any other transport failure', async () => {
     const fetchImpl = (async () =>
-      ({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        text: async () => {
-          throw new TypeError('terminated');
-        },
-      }) as unknown as Response) as unknown as typeof fetch;
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new TypeError('terminated'));
+          },
+        }),
+        { status: 200 }
+      )) as unknown as typeof fetch;
     const client = new SimplePracticeClient({ fetchImpl, store: tempStore() });
     client.saveSession('simplepractice-session=x');
     const err = await client.list('/appointments').catch((e: McpToolError) => e);

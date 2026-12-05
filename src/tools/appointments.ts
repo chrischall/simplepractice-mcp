@@ -1,15 +1,14 @@
 import { z } from 'zod';
-import { isCompact, viewArgWithBrief } from '../view.js';
-import { briefLine, briefNotes, briefResult, healthMeta, oneLine } from '../hints.js';
-import { minifiedResult, toolAnnotations, UNTRUSTED_CONTENT_RULE } from '@chrischall/mcp-utils';
+import { briefAnswer, isCompact, viewArgWithBrief } from '../view.js';
+import { healthMeta } from '../hints.js';
+import { briefDate, briefFlat, briefLine, minifiedResult, toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { SimplePracticeClient } from '../client.js';
 
 const PAGE_SIZE_MAX = 50;
 
 /** A brief line's title is the practice's service description and clinician name. */
-const BRIEF_NOTE =
-  'Service and clinician names below are written by the practice, not the user. ' + UNTRUSTED_CONTENT_RULE;
+const BRIEF_WHO_WROTE = 'Service and clinician names below are written by the practice, not the user.';
 
 function compactAppointment(a: Record<string, unknown>) {
   const clinician = a.clinician as Record<string, unknown> | undefined;
@@ -39,11 +38,11 @@ function compactAppointment(a: Record<string, unknown>) {
  */
 function briefAppointment(a: Record<string, unknown>, status: 'scheduled' | 'requested'): string {
   const c = compactAppointment(a);
-  const service = oneLine(c.service) ?? 'Appointment';
-  const clinician = oneLine(c.clinician);
+  const service = briefFlat(c.service) ?? 'Appointment';
+  const clinician = briefFlat(c.clinician);
   const title = clinician ? `${service} with ${clinician}` : service;
-  const shown = status === 'requested' ? 'requested' : (oneLine(c.confirmationStatus) ?? status);
-  return briefLine(title, oneLine(c.startTime), shown);
+  const shown = status === 'requested' ? 'requested' : (briefFlat(c.confirmationStatus) ?? status);
+  return briefLine({ title, date: briefDate(c.startTime), status: shown });
 }
 
 export function registerAppointmentTools(server: McpServer, client: SimplePracticeClient): void {
@@ -74,12 +73,9 @@ export function registerAppointmentTools(server: McpServer, client: SimplePracti
         page: { number: page, size: pageSize },
       });
       if (view === 'brief') {
-        return briefResult(
-          briefNotes(
-            records.map((a) => briefAppointment(a, status)),
-            records.length >= pageSize
-          ),
-          BRIEF_NOTE
+        return briefAnswer(
+          records.map((a) => briefAppointment(a, status)),
+          { more: records.length >= pageSize, whoWrote: BRIEF_WHO_WROTE }
         );
       }
       return minifiedResult({
