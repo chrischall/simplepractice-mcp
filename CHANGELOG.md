@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.1](https://github.com/chrischall/simplepractice-mcp/compare/v1.4.0...v1.4.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#128](https://github.com/chrischall/simplepractice-mcp/issues/128)) ([b9b0be4](https://github.com/chrischall/simplepractice-mcp/commit/b9b0be4b96410f64a0d1ad4aa2283a644739d43c))
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 in the security group across 1 directory ([#126](https://github.com/chrischall/simplepractice-mcp/issues/126)) ([3a95fd4](https://github.com/chrischall/simplepractice-mcp/commit/3a95fd4504be1f4d7b2f20a795a8b28d30465530))
+
 ## [1.4.0](https://github.com/chrischall/simplepractice-mcp/compare/v1.3.1...v1.4.0) (2026-11-30)
 
 

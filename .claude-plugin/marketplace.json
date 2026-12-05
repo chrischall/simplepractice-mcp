@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "SimplePractice Client Portal tools for Claude",
-    "version": "1.4.0"
+    "version": "1.4.1"
   },
   "plugins": [
     {
       "name": "simplepractice",
       "source": "./",
       "description": "Use a SimplePractice Client Portal — appointments (request, cancel or reschedule, after you confirm), invoices and superbills, documents to sign, and practice announcements. Signs in with the portal's own passwordless emailed link; requests go straight to the portal's JSON:API over your own session.",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "author": {
         "name": "Chris Hall",
         "url": "https://github.com/chrischall"
