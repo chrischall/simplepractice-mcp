@@ -1,5 +1,6 @@
 import {
   BRIEF_MORE,
+  briefNote,
   briefResult,
   briefViewParam,
   minifiedResult,
@@ -80,13 +81,17 @@ export const viewArgWithBrief = () => briefViewParam(SP_VIEWS, NOTE);
  * page — outstanding paperwork, unread announcements — so the rows a full page
  * could not read may hold exactly the item asked about, and "none" would be a
  * claim this server cannot make.
+ *
+ * `header` notes (what a date range left out) lead the answer either way.
  */
 export function briefAnswer(
   lines: readonly string[],
-  opts: { more: boolean; whoWrote: string }
+  opts: { more: boolean; whoWrote: string; header?: readonly string[] }
 ): ReturnType<typeof briefResult> {
   if (lines.length === 0 && opts.more) {
-    return untrustedResult([BRIEF_MORE], { note: `${opts.whoWrote} ${UNTRUSTED_CONTENT_RULE}` });
+    return untrustedResult([...(opts.header ?? []).map((h) => briefNote(h)), BRIEF_MORE], {
+      note: `${opts.whoWrote} ${UNTRUSTED_CONTENT_RULE}`,
+    });
   }
   return briefResult(lines, opts);
 }

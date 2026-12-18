@@ -81,7 +81,7 @@
     },
     {
       "name": "simplepractice_list_appointments",
-      "description": "Scheduled or requested appointments, with clinician and location."
+      "description": "Scheduled or requested appointments, with clinician and location, optionally over a date range."
     },
     {
       "name": "simplepractice_list_services",

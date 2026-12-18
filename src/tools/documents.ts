@@ -89,7 +89,8 @@ export function registerDocumentTools(server: McpServer, client: SimplePracticeC
           records
             .filter((r) => !SETTLED.has(String(r.status)))
             .map((r) =>
-              // The portal sets no due date on a request, so none is invented.
+              // The portal sets no due date on a request, so none is invented,
+              // and the read takes no date range: it is everything outstanding.
               briefLine({
                 title: briefFlat(r.documentTitle) ?? briefFlat(r.type) ?? 'Document request',
                 status: briefFlat(r.status) ?? 'outstanding',
@@ -210,8 +211,8 @@ export function registerDocumentTools(server: McpServer, client: SimplePracticeC
     async ({ pageSize, view }) => {
       const { records } = await client.list('/announcements', { page: { size: pageSize } });
       if (view === 'brief') {
-        // What is NEW: the unread announcements only (readAt null or absent,
-        // the same rule as the unread count below). The date is when it was
+        // What is NEW: the unread announcements only, whenever posted
+        // (readAt null or absent, the same rule as the unread count below). The date is when it was
         // posted, under whichever name the record carries. The titles are the
         // practice's, so the lines ride in the untrusted envelope like the
         // other rungs' records.
