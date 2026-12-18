@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
+import { createTestHarness, parseToolResult, textOf } from '@chrischall/mcp-utils/test';
 import { registerAuthTools } from '../src/tools/auth.js';
 import { registerAccountTools } from '../src/tools/account.js';
 import { registerAppointmentTools } from '../src/tools/appointments.js';
@@ -181,6 +181,127 @@ describe('simplepractice_list_appointments', () => {
     const out = parseToolResult<any>(await harness.callTool('simplepractice_list_appointments'));
     expect(out.appointments[0].clinician).toBeUndefined();
     expect(out.appointments[0].location).toBeUndefined();
+    await harness.close();
+  });
+});
+
+describe('simplepractice_list_appointments over a date range', () => {
+  const LIST = 'simplepractice_list_appointments';
+  beforeEach(() => {
+    process.env.MCP_USER_TZ = 'America/New_York';
+  });
+
+  const row = (id: string, startTime?: string) => ({
+    id,
+    type: 'appointments',
+    attributes: { serviceDescription: `Visit ${id}`, ...(startTime ? { startTime } : {}) },
+  });
+  const pageOf = (...data: unknown[]): StubResponse => ({ body: { data } });
+  const lines = async (responses: StubResponse[], args: Record<string, unknown>) => {
+    const { harness, calls } = await harnessFor(registerAppointmentTools, responses);
+    const { data } = parseToolResult<{ data: string[] }>(await harness.callTool(LIST, { view: 'brief', ...args }));
+    await harness.close();
+    return { data, calls };
+  };
+  const ids = (out: any) => out.appointments.map((a: any) => a.id);
+
+  // Deliberately out of order: the API documents no sort.
+  const week = pageOf(
+    row('after', '2026-11-15T09:00:00-05:00'),
+    row('last', '2026-11-14T23:30:00-05:00'),
+    row('before', '2026-11-08T09:00:00-05:00'),
+    row('first', '2026-11-09T00:00:00-05:00')
+  );
+
+  it('keeps the first and last day and drops what is outside, in brief and in compact', async () => {
+    const range = { start: '2026-11-09', end: '2026-11-14' };
+    expect((await lines([week], range)).data).toEqual([
+      'Visit last — 2026-11-14 — scheduled',
+      'Visit first — 2026-11-09 — scheduled',
+    ]);
+    const { harness } = await harnessFor(registerAppointmentTools, [week]);
+    const out = parseToolResult<any>(await harness.callTool(LIST, range));
+    expect(ids(out)).toEqual(['last', 'first']);
+    expect(out).toMatchObject({ count: 2, hasMore: false, undatedNotShown: 0 });
+    expect(out).not.toHaveProperty('nextPage');
+    await harness.close();
+  });
+
+  it("judges the day in the user's zone, the same day the line prints", async () => {
+    // 02:00Z on the 11th is the evening of the 10th in New York.
+    const evening = pageOf(row('1', '2026-11-11T02:00:00Z'));
+    expect((await lines([evening], { start: '2026-11-10', end: '2026-11-10' })).data).toEqual([
+      'Visit 1 — 2026-11-10 — scheduled',
+    ]);
+    expect((await lines([evening], { start: '2026-11-11', end: '2026-11-11' })).data).toEqual(['-- none']);
+  });
+
+  it('leaves an omitted end open', async () => {
+    expect((await lines([week], { start: '2026-11-14' })).data).toEqual([
+      'Visit after — 2026-11-15 — scheduled',
+      'Visit last — 2026-11-14 — scheduled',
+    ]);
+    expect((await lines([week], { end: '2026-11-08' })).data).toEqual(['Visit before — 2026-11-08 — scheduled']);
+  });
+
+  it('counts undated appointments in one note instead of dropping them', async () => {
+    const range = { start: '2026-11-10', end: '2026-11-10' };
+    const one = await lines([pageOf(row('1', '2026-11-10T09:00:00-05:00'), row('2'))], range);
+    expect(one.data).toEqual(['-- 1 appointment with no date not shown', 'Visit 1 — 2026-11-10 — scheduled']);
+    const two = await lines([pageOf(row('2'), row('3'))], range);
+    expect(two.data).toEqual(['-- 2 appointments with no date not shown', '-- none']);
+  });
+
+  it('reads every page, since an in-range appointment may be on any of them', async () => {
+    const { data, calls } = await lines(
+      [
+        pageOf(row('1', '2026-12-01T09:00:00-05:00'), row('2', '2026-11-10T09:00:00-05:00')),
+        pageOf(row('3', '2026-11-10T15:00:00-05:00')),
+      ],
+      { start: '2026-11-10', end: '2026-11-10', pageSize: 2 }
+    );
+    expect(data).toEqual(['Visit 2 — 2026-11-10 — scheduled', 'Visit 3 — 2026-11-10 — scheduled']);
+    expect(calls.map((c) => new URL(c.url).searchParams.get('page[number]'))).toEqual(['1', '2']);
+    // No date filter is documented on this endpoint, so none is sent.
+    for (const c of calls) expect(decodeURIComponent(c.url)).not.toMatch(/2026-11-10|start|end\b/);
+  });
+
+  it('stops after 10 pages and says so, never "-- none"', async () => {
+    const far = Array.from({ length: 12 }, (_, i) => pageOf(row(String(i), '2026-12-01T09:00:00-05:00')));
+    const range = { start: '2026-11-10', end: '2026-11-10', pageSize: 1 };
+    const { data, calls } = await lines(far, range);
+    expect(calls).toHaveLength(10);
+    expect(data).toEqual(['-- more']);
+
+    const undated = Array.from({ length: 10 }, (_, i) => pageOf(row(String(i))));
+    expect((await lines(undated, range)).data).toEqual(['-- 10 appointments with no date not shown', '-- more']);
+
+    const { harness } = await harnessFor(registerAppointmentTools, far);
+    const out = parseToolResult<any>(await harness.callTool(LIST, { ...range, page: 3 }));
+    expect(out).toMatchObject({ page: 3, count: 0, hasMore: true, nextPage: 13 });
+    await harness.close();
+  });
+
+  it('refuses a range that ends before it starts, and a date that is not YYYY-MM-DD, without reading', async () => {
+    const { harness, calls } = await harnessFor(registerAppointmentTools, [week]);
+    const backwards = await harness.callTool(LIST, { start: '2026-11-14', end: '2026-11-09' });
+    expect(backwards.isError).toBe(true);
+    expect(textOf(backwards)).toMatch(/end must not be before start/);
+    const bad = await harness.callTool(LIST, { start: 'tomorrow' });
+    expect(bad.isError).toBe(true);
+    expect(calls).toHaveLength(0);
+    await harness.close();
+  });
+
+  it('with no dates reads one page and answers exactly as before', async () => {
+    const full = pageOf(row('1', '2026-12-01T09:00:00-05:00'), row('2'));
+    const { data, calls } = await lines([full, week], { pageSize: 2 });
+    expect(calls).toHaveLength(1);
+    expect(data).toEqual(['Visit 1 — 2026-12-01 — scheduled', 'Visit 2 — no date — scheduled', '-- more']);
+    const { harness } = await harnessFor(registerAppointmentTools, [full]);
+    const out = parseToolResult<any>(await harness.callTool(LIST, { pageSize: 2 }));
+    expect(Object.keys(out)).toEqual(['status', 'page', 'count', 'hasMore', 'appointments']);
+    expect(ids(out)).toEqual(['1', '2']);
     await harness.close();
   });
 });

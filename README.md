@@ -12,7 +12,7 @@ cancelling and rescheduling appointments, each behind a confirmation.
 | Tool | What it gives you |
 |---|---|
 | `simplepractice_get_account` | practice, current client, every client this login covers, cancellation policy, feature permissions |
-| `simplepractice_list_appointments` | scheduled or requested appointments, with clinician and location |
+| `simplepractice_list_appointments` | scheduled or requested appointments, with clinician and location, optionally only those between two dates (`start` / `end`, inclusive) |
 | `simplepractice_list_billing_items` | invoices · statements · superbills · receipts · account history |
 | `simplepractice_get_billing_overview` | balance due and per-category counts |
 | `simplepractice_list_payment_methods` | saved cards — brand, last four, expiry |

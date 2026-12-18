@@ -93,8 +93,13 @@ SimplePractice" — say the server forgot its session.
   several people (a parent for two children), so confirm *whose* record you
   are about to report on before you report on it. It also returns the
   practice's real cancellation policy and the client's feature permissions.
-- `simplepractice_list_appointments(status?, page?, pageSize?, view?)` — `status: "scheduled"` for confirmed and
-  upcoming, `"requested"` for ones the practice has not confirmed yet.
+- `simplepractice_list_appointments(status?, start?, end?, page?, pageSize?, view?)` — `status: "scheduled"` for confirmed and
+  upcoming, `"requested"` for ones the practice has not confirmed yet. `start`
+  and `end` (`YYYY-MM-DD`, both inclusive, either alone is fine) keep only
+  appointments starting on those days in the user's time zone. The portal has
+  no date filter, so a range reads every page from `page` on, up to 10:
+  `hasMore: true` means it stopped there, and `page: <nextPage>` continues.
+  `undatedNotShown` counts appointments with no start time.
 - `simplepractice_list_document_requests` — paperwork. `outstandingOnly: true`
   answers "is anything waiting for me?", which is the usual question. It (and
   `list_documents` / `list_announcements`) reads only the newest `pageSize`
@@ -262,13 +267,16 @@ to show answers `-- more` alone — and an item whose title starts with `-- ` or
 `\` is escaped with one leading `\`):
 
 - **what's on** — `simplepractice_list_appointments`: the scheduled
-  appointments (`<service> with <clinician> — <date> — <status>`).
+  appointments (`<service> with <clinician> — <date> — <status>`). Takes a
+  date range, `start` / `end`; appointments with no date are then counted in
+  one note, and `-- more` means 10 pages were read and more remain.
 - **what's due** — `simplepractice_list_document_requests`: in `brief`, the
-  OUTSTANDING paperwork only, with `no date` because the portal sets none.
+  OUTSTANDING paperwork only, with `no date` because the portal sets none — so
+  it takes no range and answers with everything outstanding.
 - **what's new** — `simplepractice_list_announcements`: in `brief`, the
-  UNREAD announcements only.
+  UNREAD announcements only, whenever they were posted; no range.
 
-None takes a subject or a range: one portal login answers for the signed-in
+None takes a subject: one portal login answers for the signed-in
 client, and no tool takes an argument naming whose record to read. A
 compound ask reads like "any therapy appointments this week, and is there
 paperwork I still owe?" — the host fans out to the what's-on and what's-due

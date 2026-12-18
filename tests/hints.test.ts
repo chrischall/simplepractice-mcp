@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import {
   createTestHarness,
+  expectCanonicalReadContract,
   expectMintHintContract,
   listRegisteredTools,
   mintHintReport,
@@ -93,11 +94,19 @@ const EXPECTED_BY_INTENT: Record<string, string[]> = {
   'whats-new': ['simplepractice_list_announcements'],
 };
 
-const CANONICAL = [
-  'simplepractice_list_announcements',
-  'simplepractice_list_appointments',
-  'simplepractice_list_document_requests',
-];
+/**
+ * Whether each canonical read answers for a date range, and why:
+ * - appointments have a start time, so they are ranged;
+ * - a document request has no due date in the portal, so "what's due" is
+ *   everything outstanding, whatever the dates asked about;
+ * - announcements answer "unread", which is not a question about a day.
+ */
+const CANONICAL_DECISIONS = {
+  simplepractice_list_announcements: 'standing',
+  simplepractice_list_appointments: 'ranged',
+  simplepractice_list_document_requests: 'standing',
+} as const;
+const CANONICAL = Object.keys(CANONICAL_DECISIONS);
 
 /** `title — <ISO date | no date> — <status>`, at most 120 characters. */
 const BRIEF_SHAPE = /^.+ — (\d{4}-\d{2}-\d{2}|no date) — \S.*$/;
@@ -115,19 +124,19 @@ describe('_meta.mint on the served tool list', () => {
     expect(report.missing).toEqual([]);
   });
 
-  it('declares no subject or range: one portal login answers for the signed-in client only, and no canonical read takes a range', async () => {
+  it('declares no subject: one portal login answers for the signed-in client only', async () => {
     for (const t of await served()) {
       expect(mintOf(t) ?? {}, t.name).not.toHaveProperty('subject');
-      expect(mintOf(t) ?? {}, t.name).not.toHaveProperty('when');
     }
   });
 
-  it('every canonical read accepts view "brief"', async () => {
-    for (const t of await served()) {
-      if (mintOf(t)?.canonical !== true) continue;
-      const view = (t.inputSchema?.properties as Record<string, { enum?: string[] }> | undefined)?.view;
-      expect(view?.enum, t.name).toContain('brief');
-    }
+  it('records each canonical read as ranged or standing, and only appointments name a range', async () => {
+    const tools = await served();
+    expectCanonicalReadContract(tools, CANONICAL_DECISIONS);
+    const ranged = tools.filter((t) => mintOf(t)?.when !== undefined);
+    expect(ranged.map((t) => [t.name, mintOf(t)?.when])).toEqual([
+      ['simplepractice_list_appointments', { start: 'start', end: 'end' }],
+    ]);
   });
 
   it('aliases are words a person says, never tool names', async () => {
