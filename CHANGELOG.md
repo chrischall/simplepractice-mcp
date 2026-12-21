@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/chrischall/simplepractice-mcp/compare/v1.5.0...v1.5.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** bump @modelcontextprotocol/server from 2.5.0 to 2.6.0 in the production-dependencies group ([#133](https://github.com/chrischall/simplepractice-mcp/issues/133)) ([a5fe309](https://github.com/chrischall/simplepractice-mcp/commit/a5fe3098b92771be41f67dfc72dc555286764b88))
+
 ## [1.5.0](https://github.com/chrischall/simplepractice-mcp/compare/v1.4.0...v1.5.0) (2026-12-18)
 
 
