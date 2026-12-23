@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.2](https://github.com/chrischall/simplepractice-mcp/compare/v1.5.1...v1.5.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#136](https://github.com/chrischall/simplepractice-mcp/issues/136)) ([dfacfdf](https://github.com/chrischall/simplepractice-mcp/commit/dfacfdfcb9890238a8ed4e727fe7fb28f4ef9af4))
+
 ## [1.5.1](https://github.com/chrischall/simplepractice-mcp/compare/v1.5.0...v1.5.1) (2026-12-21)
 
 
